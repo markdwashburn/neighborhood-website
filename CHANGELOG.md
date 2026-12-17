@@ -23,6 +23,7 @@ early development: anything may change between them.
 
 ### Security
 
+- The setup guide requires signed commits on `main`.
 - The setup guide allows only the actions the workflow uses, requires them pinned, and
   requires both CI checks.
 - The release job refuses a version tag that was pushed by hand.

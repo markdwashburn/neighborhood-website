@@ -38,9 +38,9 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    git push -u origin main
    ```
 
-3. Protect `main`: no deleting it, no force pushes, changes only through pull
-   requests, and both CI checks (`tests`, `vulnerabilities`) must pass. Save this as
-   `ruleset.json`:
+3. Protect `main`: no deleting it, no force pushes, only signed commits, changes only
+   through pull requests, and both CI checks (`tests`, `vulnerabilities`) must pass.
+   Save this as `ruleset.json`:
 
    ```json
    {
@@ -51,6 +51,7 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
      "rules": [
        { "type": "deletion" },
        { "type": "non_fast_forward" },
+       { "type": "required_signatures" },
        { "type": "pull_request", "parameters": {
            "dismiss_stale_reviews_on_push": true,
            "require_code_owner_review": false,
@@ -70,3 +71,8 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    ```sh
    gh api -X POST "repos/$R/rulesets" --input ruleset.json
    ```
+
+   Every commit on a pull request's branch must then be signed, or the pull request
+   can't be merged. Dependabot's commits and the commits GitHub makes when merging are
+   signed already; sign your own by following GitHub's guide,
+   https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification.
