@@ -1,0 +1,5 @@
+# Send security reports to private reporting instead of a public issue.
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/markdwashburn/neighborhood-website/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.

@@ -1,2 +1,4 @@
+# Store text files with Unix line endings (LF), whatever the contributor's system.
+* text=auto eol=lf
 # Calendar files need Windows-style line endings (CRLF, RFC 5545) on every checkout.
 *.ics text eol=crlf
