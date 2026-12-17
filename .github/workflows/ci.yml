@@ -28,19 +28,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Setup, as in README.md, except that the accessibility image is built with
-      # GitHub's build cache: an unchanged image takes seconds instead of a minute.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: false # don't publish a build-record file with each run
+      # Setup, as in README.md, except that the built accessibility image is kept
+      # between runs, keyed to the files in tests/a11y: a change there rebuilds it.
+      - name: Restore the accessibility test image
+        id: a11y-image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          context: tests/a11y
-          tags: neighborhood-website-a11y
-          load: true
-          pull: true
-          cache-from: type=gha,scope=a11y
-          cache-to: type=gha,scope=a11y,mode=max
+          path: ${{ runner.temp }}/a11y.tar
+          key: a11y-${{ hashFiles('tests/a11y/**') }}
+      - name: Load or build the accessibility test image
+        env:
+          HIT: ${{ steps.a11y-image.outputs.cache-hit }}
+        run: |
+          if [ "$HIT" = true ]; then
+            docker load -i "$RUNNER_TEMP/a11y.tar"
+          else
+            docker compose -f compose.yaml -f tests/compose.yaml build --pull a11y
+            docker save neighborhood-website-a11y -o "$RUNNER_TEMP/a11y.tar"
+          fi
+      - name: Keep the accessibility test image for later runs
+        if: steps.a11y-image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/a11y.tar
+          key: a11y-${{ hashFiles('tests/a11y/**') }}
       - name: Download the test tools and build the site
         run: |
           docker compose -f compose.yaml -f tests/compose.yaml pull --ignore-buildable
