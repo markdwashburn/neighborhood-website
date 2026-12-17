@@ -13,6 +13,15 @@ placeholder content and a sample calendar feed (`/calendar.ics`).
 No outside services are needed to run the site. To host the code on GitHub with its
 automated tests, see `docs/github.md`.
 
+## Use a release
+
+To run a tested version, check out the newest release instead of `main` (which can
+change at any time). Releases are listed on the repository's Releases page:
+
+```sh
+git checkout v0.1.0
+```
+
 ## Run it locally
 
 From the project folder:
@@ -49,7 +58,7 @@ appear only in the access log. Docker keeps at most 3 log files of 10 MB each.
 ## Run the tests
 
 The tests check the HTML, CSS and SVG files, the links within the site, the GitHub
-workflows (for mistakes and security problems), the site's responses (status codes,
+workflows (for mistakes and security problems), the Dockerfiles (best practices), the site's responses (status codes,
 security headers and request limits), and accessibility (axe-core in a headless
 browser, in light and dark mode). They run in containers
 with no internet access.
@@ -68,6 +77,7 @@ docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never html 
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflows &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflow-security &&
+  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never dockerfiles &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never http &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y
 ```
@@ -136,4 +146,4 @@ Other material, under its own terms:
   this repository: actions/checkout (MIT), docker/setup-buildx-action and
   docker/build-push-action (Apache-2.0), and Trivy (Apache-2.0).
 - The workflow checks run from container images: actionlint (MIT; its image includes
-  ShellCheck, GPL-3.0, and pyflakes, MIT) and zizmor (MIT).
+  ShellCheck, GPL-3.0, and pyflakes, MIT), zizmor (MIT) and Hadolint (GPL-3.0).

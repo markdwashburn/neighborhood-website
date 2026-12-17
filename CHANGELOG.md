@@ -7,6 +7,25 @@ early development: anything may change between them.
 
 ## [Unreleased]
 
+### Added
+
+- A Dockerfile check (Hadolint) in the tests.
+- An issue form link that sends security reports to private reporting.
+
+### Changed
+
+- The accessibility test image runs on Debian 13.
+- Text files are stored with Unix line endings.
+
+### Fixed
+
+- A merge right after another no longer cancels the first one's release.
+
+### Security
+
+- The release job refuses a version tag that was pushed by hand.
+- CI no longer publishes a build-record file with each run.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
