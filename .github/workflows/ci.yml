@@ -1,0 +1,84 @@
+# Runs the tests (README.md › Run the tests) and a known-vulnerability scan: on every
+# pull request, on every change to main, and every Monday, since new advisories appear
+# without code changes.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 12 * * 1"
+
+# The workflow's token can only read the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older, unfinished run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Setup, as in README.md, except that the accessibility image is built with
+      # GitHub's build cache: an unchanged image takes seconds instead of a minute.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: tests/a11y
+          tags: neighborhood-website-a11y
+          load: true
+          pull: true
+          cache-from: type=gha,scope=a11y
+          cache-to: type=gha,scope=a11y,mode=max
+      - name: Download the test tools and build the site
+        run: |
+          docker compose -f compose.yaml -f tests/compose.yaml pull --ignore-buildable
+          docker compose -f compose.yaml -f tests/compose.yaml build --pull web
+      - name: HTML, CSS and SVG
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never html
+      - name: Links
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links
+      - name: Workflows
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflows
+      - name: Workflow security
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflow-security
+      - name: Responses
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never http
+      - name: Accessibility
+        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y
+
+  vulnerabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # shortcut: Dependabot doesn't update images named in workflows; update this
+      # one by hand with each Trivy release, or when the scan stops working.
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the site image
+        run: docker compose build --pull
+      # Fails on known problems that have a fix, except those accepted in
+      # tests/.trivyignore. Trivy runs from a saved copy of the image, with no
+      # access to Docker itself.
+      - name: Scan the site image, the test packages and the container settings
+        run: |
+          docker save neighborhood-website -o "$RUNNER_TEMP/site.tar"
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP:/work" -v "$PWD:/repo:ro" "$TRIVY" "$@" \
+              --disable-telemetry --skip-version-check --cache-dir /work/cache --exit-code 1 \
+              --ignorefile /repo/tests/.trivyignore
+          }
+          trivy image --ignore-unfixed --input /work/site.tar
+          trivy fs --ignore-unfixed --scanners vuln /repo/tests/a11y
+          trivy config --severity MEDIUM,HIGH,CRITICAL /repo
