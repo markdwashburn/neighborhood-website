@@ -18,12 +18,18 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    gh api -X PUT "repos/$R/vulnerability-alerts"
    gh api -X PUT "repos/$R/automated-security-fixes"
    gh api -X PUT "repos/$R/immutable-releases"
+   printf '%s' '{"enabled":true,"allowed_actions":"selected","sha_pinning_required":true}' |
+     gh api -X PUT "repos/$R/actions/permissions" --input -
+   printf '%s' '{"github_owned_allowed":true,"verified_allowed":false,"patterns_allowed":["docker/setup-buildx-action@*","docker/build-push-action@*"]}' |
+     gh api -X PUT "repos/$R/actions/permissions/selected-actions" --input -
    ```
 
    This turns off unused features (wiki, projects, discussions), merges each pull
    request as one commit, blocks pushes that contain secrets, gives workflows a
-   read-only token, turns on private vulnerability reports and Dependabot, and makes
-   published releases unchangeable (their tags can't be moved or deleted).
+   read-only token, turns on private vulnerability reports and Dependabot, makes
+   published releases unchangeable (their tags can't be moved or deleted), and lets
+   workflows use only GitHub's own actions and the two Docker actions, each pinned to
+   an exact commit.
 
 2. Push your copy:
 
@@ -32,8 +38,9 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    git push -u origin main
    ```
 
-3. Protect `main`: no deleting it, no force pushes, and changes only through pull
-   requests. Save this as `ruleset.json`:
+3. Protect `main`: no deleting it, no force pushes, changes only through pull
+   requests, and both CI checks (`tests`, `vulnerabilities`) must pass. Save this as
+   `ruleset.json`:
 
    ```json
    {
@@ -45,11 +52,15 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
        { "type": "deletion" },
        { "type": "non_fast_forward" },
        { "type": "pull_request", "parameters": {
-           "dismiss_stale_reviews_on_push": false,
+           "dismiss_stale_reviews_on_push": true,
            "require_code_owner_review": false,
            "require_last_push_approval": false,
            "required_approving_review_count": 0,
-           "required_review_thread_resolution": true } }
+           "required_review_thread_resolution": true } },
+       { "type": "required_status_checks", "parameters": {
+           "strict_required_status_checks_policy": false,
+           "required_status_checks": [
+             { "context": "tests" }, { "context": "vulnerabilities" } ] } }
      ]
    }
    ```

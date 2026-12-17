@@ -23,6 +23,8 @@ early development: anything may change between them.
 
 ### Security
 
+- The setup guide allows only the actions the workflow uses, requires them pinned, and
+  requires both CI checks.
 - The release job refuses a version tag that was pushed by hand.
 - CI no longer publishes a build-record file with each run.
 
