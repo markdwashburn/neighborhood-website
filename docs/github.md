@@ -20,7 +20,7 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    gh api -X PUT "repos/$R/immutable-releases"
    printf '%s' '{"enabled":true,"allowed_actions":"selected","sha_pinning_required":true}' |
      gh api -X PUT "repos/$R/actions/permissions" --input -
-   printf '%s' '{"github_owned_allowed":true,"verified_allowed":false,"patterns_allowed":["docker/setup-buildx-action@*","docker/build-push-action@*"]}' |
+   printf '%s' '{"github_owned_allowed":true,"verified_allowed":false,"patterns_allowed":[]}' |
      gh api -X PUT "repos/$R/actions/permissions/selected-actions" --input -
    ```
 
@@ -28,8 +28,7 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    request as one commit, blocks pushes that contain secrets, gives workflows a
    read-only token, turns on private vulnerability reports and Dependabot, makes
    published releases unchangeable (their tags can't be moved or deleted), and lets
-   workflows use only GitHub's own actions and the two Docker actions, each pinned to
-   an exact commit.
+   workflows use only GitHub's own actions, each pinned to an exact commit.
 
 2. Push your copy:
 

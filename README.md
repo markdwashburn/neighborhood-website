@@ -143,7 +143,6 @@ Other material, under its own terms:
   `tests/a11y/`, Playwright (Apache-2.0), axe-core (MPL-2.0) and Chromium
   (BSD-3-Clause), on the official Node.js image.
 - The GitHub workflow uses actions and images under their own licenses, not part of
-  this repository: actions/checkout (MIT), docker/setup-buildx-action and
-  docker/build-push-action (Apache-2.0), and Trivy (Apache-2.0).
+  this repository: actions/checkout and actions/cache (MIT), and Trivy (Apache-2.0).
 - The workflow checks run from container images: actionlint (MIT; its image includes
   ShellCheck, GPL-3.0, and pyflakes, MIT), zizmor (MIT) and Hadolint (GPL-3.0).

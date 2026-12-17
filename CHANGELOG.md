@@ -7,6 +7,10 @@ early development: anything may change between them.
 
 ## [Unreleased]
 
+### Changed
+
+- CI reuses the built accessibility test image between runs instead of rebuilding it.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
