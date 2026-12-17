@@ -10,7 +10,8 @@ placeholder content and a sample calendar feed (`/calendar.ics`).
 
 - Docker with Docker Compose.
 
-No outside services are needed yet.
+No outside services are needed to run the site. To host the code on GitHub with its
+automated tests, see `docs/github.md`.
 
 ## Run it locally
 
@@ -47,9 +48,10 @@ appear only in the access log. Docker keeps at most 3 log files of 10 MB each.
 
 ## Run the tests
 
-The tests check the HTML, CSS and SVG files, the links within the site, the site's
-responses (status codes, security headers and request limits), and accessibility
-(axe-core in a headless browser, in light and dark mode). They run in containers
+The tests check the HTML, CSS and SVG files, the links within the site, the GitHub
+workflows (for mistakes and security problems), the site's responses (status codes,
+security headers and request limits), and accessibility (axe-core in a headless
+browser, in light and dark mode). They run in containers
 with no internet access.
 
 First download the test tools and build the site (needs the internet):
@@ -64,6 +66,8 @@ Then run the tests (offline):
 ```sh
 docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never html &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links &&
+  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflows &&
+  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflow-security &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never http &&
   docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y
 ```
@@ -80,6 +84,17 @@ To remove the test containers and network afterward:
 docker compose -f compose.yaml -f tests/compose.yaml down
 ```
 
+GitHub runs the same setup and tests on every pull request
+(`.github/workflows/ci.yml`). There, the accessibility image is built with GitHub's
+build cache.
+
+## Known-vulnerability scan
+
+The CI workflow also checks the site image, the test packages in `tests/a11y/` and the
+container settings for known security problems, using Trivy. It needs the internet to
+download Trivy's vulnerability database (about 150 MB), so it runs on GitHub (on every
+pull request and every Monday), not with the offline tests. `tests/.trivyignore` lists
+known problems accepted for now, each with an expiry date.
 
 ## Security defaults
 
@@ -87,6 +102,12 @@ The container runs as a non-root user with a read-only file system, no Linux
 capabilities, and memory and process limits. The web server allows only GET and HEAD
 requests, hides its version, and sends security headers (including a Content
 Security Policy) on every response.
+
+To report a security problem, see `SECURITY.md`.
+
+## Contributing
+
+See `CONTRIBUTING.md`. Changes are listed in `CHANGELOG.md`.
 
 ## License
 
@@ -111,3 +132,8 @@ Other material, under its own terms:
   lychee (Apache-2.0 or MIT), and, in the accessibility test image built from
   `tests/a11y/`, Playwright (Apache-2.0), axe-core (MPL-2.0) and Chromium
   (BSD-3-Clause), on the official Node.js image.
+- The GitHub workflow uses actions and images under their own licenses, not part of
+  this repository: actions/checkout (MIT), docker/setup-buildx-action and
+  docker/build-push-action (Apache-2.0), and Trivy (Apache-2.0).
+- The workflow checks run from container images: actionlint (MIT; its image includes
+  ShellCheck, GPL-3.0, and pyflakes, MIT) and zizmor (MIT).

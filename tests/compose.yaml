@@ -39,6 +39,28 @@ services:
     network_mode: none
     mem_limit: 128m
 
+  # Checks the GitHub workflows for mistakes, including their shell scripts
+  # (actionlint, with ShellCheck). No network access. Each workflow file is listed:
+  # actionlint finds them by itself only inside a git repository.
+  workflows:
+    <<: *hardened
+    image: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+    command: .github/workflows/ci.yml
+    working_dir: /repo
+    volumes: [./.github:/repo/.github:ro]
+    network_mode: none
+    mem_limit: 128m
+
+  # Checks the GitHub workflows and Dependabot settings for security problems (zizmor).
+  # --offline: no network access, and no checks that need GitHub's API.
+  workflow-security:
+    <<: *hardened
+    image: ghcr.io/zizmorcore/zizmor:latest@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+    command: --offline /repo
+    volumes: [./.github:/repo/.github:ro]
+    network_mode: none
+    mem_limit: 128m
+
   # Sends requests to the site and checks the responses (tests/*.hurl).
   # Reaches only the site: the tests network has no route to the internet.
   http:

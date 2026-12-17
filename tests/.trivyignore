@@ -1,0 +1,9 @@
+# Known problems accepted for now, read by the CI vulnerability scan. Each entry expires
+# on its date; after that the scan fails again until it's fixed or renewed.
+# nginx base image (Alpine 3.24.4, built 2026-12-14): fixed in newer Alpine packages,
+# not reachable through the site (BusyBox's web server, shell and awk; zlib, whose
+# compression is off). Remove when Dependabot's updated base image is merged.
+CVE-2026-140044 exp:2027-01-31
+CVE-2026-38754 exp:2027-01-31
+CVE-2026-38753 exp:2027-01-31
+CVE-2026-4738 exp:2027-01-31
