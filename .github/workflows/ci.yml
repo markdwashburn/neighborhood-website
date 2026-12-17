@@ -24,6 +24,8 @@ jobs:
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      COMPOSE_FILE: compose.yaml:tests/compose.yaml # the site plus the test containers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +45,7 @@ jobs:
           if [ "$HIT" = true ]; then
             docker load -i "$RUNNER_TEMP/a11y.tar"
           else
-            docker compose -f compose.yaml -f tests/compose.yaml build --pull a11y
+            docker compose build --pull a11y
             docker save neighborhood-website-a11y -o "$RUNNER_TEMP/a11y.tar"
           fi
       - name: Keep the accessibility test image for later runs
@@ -54,22 +56,22 @@ jobs:
           key: a11y-${{ hashFiles('tests/a11y/**') }}
       - name: Download the test tools and build the site
         run: |
-          docker compose -f compose.yaml -f tests/compose.yaml pull --ignore-buildable
-          docker compose -f compose.yaml -f tests/compose.yaml build --pull web
+          docker compose pull --ignore-buildable
+          docker compose build --pull web
       - name: HTML, CSS and SVG
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never html
+        run: docker compose run --rm --pull never html
       - name: Links
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links
+        run: docker compose run --rm --pull never links
       - name: Workflows
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflows
+        run: docker compose run --rm --pull never workflows
       - name: Workflow security
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflow-security
+        run: docker compose run --rm --pull never workflow-security
       - name: Dockerfiles
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never dockerfiles
+        run: docker compose run --rm --pull never dockerfiles
       - name: Responses
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never http
+        run: docker compose run --rm --pull never http
       - name: Accessibility
-        run: docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y
+        run: docker compose run --rm --pull never a11y
 
   vulnerabilities:
     runs-on: ubuntu-24.04
@@ -113,6 +115,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: | # only the changelog: this job reads nothing else
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - name: Release the newest version in CHANGELOG.md, if it's new
         env:
           GH_TOKEN: ${{ github.token }}
