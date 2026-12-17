@@ -7,6 +7,8 @@ early development: anything may change between them.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
 - A Dockerfile check (Hadolint) in the tests.
@@ -45,5 +47,6 @@ early development: anything may change between them.
 - Automatic releases: merging a new version heading in `CHANGELOG.md` tags it and
   publishes a GitHub release.
 
-[unreleased]: https://github.com/markdwashburn/neighborhood-website/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/markdwashburn/neighborhood-website/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/markdwashburn/neighborhood-website/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/markdwashburn/neighborhood-website/releases/tag/v0.1.0

@@ -19,7 +19,7 @@ To run a tested version, check out the newest release instead of `main` (which c
 change at any time). Releases are listed on the repository's Releases page:
 
 ```sh
-git checkout v0.1.0
+git checkout "$(git describe --tags --abbrev=0)"
 ```
 
 ## Run it locally
