@@ -65,7 +65,7 @@ services:
   # Reaches only the site: the tests network has no route to the internet.
   http:
     <<: *hardened
-    image: ghcr.io/orange-opensource/hurl:8.0.0@sha256:a6730873ddf0ae72e6aa12bf38f1d61cd5ab59e4274662e385167f85e4e52bf2
+    image: ghcr.io/orange-opensource/hurl:8.1.0@sha256:f8aed33658ba793ed53c5a5b2e57cadd9ec9322c8b56c550652c1f4cbaa241c5
     command: --test --variable base=http://web:8080 --glob "/tests/*.hurl"
     volumes: [./tests:/tests:ro]
     networks: [tests]
