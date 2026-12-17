@@ -1,0 +1,72 @@
+# Test containers, used only together with the main file: run them as described in
+# README.md › Run the tests.
+# Paths below are relative to the project folder (where compose.yaml is).
+
+# A separate project: tests run their own copy of the site and never touch a running one.
+name: neighborhood-website-test
+
+# Safety settings shared by every test container (merged in with "<<: *hardened").
+x-hardened: &hardened
+  user: "65534:65534"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 100
+
+services:
+  # The test copy of the site: no published port, only on the internal test network.
+  web:
+    ports: !reset []
+    networks: [tests]
+
+  # Checks that every HTML file in site/ is valid. No network access.
+  html:
+    <<: *hardened
+    image: ghcr.io/validator/validator:latest@sha256:337fe2ca0a192bc888ab8c06da6780c70b8cc0fa759d8c41e8601b7de67e3cdb
+    command: vnu --skip-non-html --also-check-css --also-check-svg /site
+    volumes: [./site:/site:ro]
+    network_mode: none
+    mem_limit: 512m
+
+  # Checks that every link in site/ points to a file or #anchor that exists.
+  # Links to other sites are skipped: no network access.
+  links:
+    <<: *hardened
+    image: lycheeverse/lychee:0.24.2-alpine@sha256:2255c0b916cc8fc4193f59a4549358a6bae0f7d4ea16b5e1dd4c3b2733c35504
+    command: --offline --no-progress --include-fragments --root-dir /site "/site/**/*.html"
+    volumes: [./site:/site:ro]
+    network_mode: none
+    mem_limit: 128m
+
+  # Sends requests to the site and checks the responses (tests/*.hurl).
+  # Reaches only the site: the tests network has no route to the internet.
+  http:
+    <<: *hardened
+    image: ghcr.io/orange-opensource/hurl:8.0.0@sha256:a6730873ddf0ae72e6aa12bf38f1d61cd5ab59e4274662e385167f85e4e52bf2
+    command: --test --variable base=http://web:8080 --glob "/tests/*.hurl"
+    volumes: [./tests:/tests:ro]
+    networks: [tests]
+    depends_on: [web]
+    mem_limit: 64m
+
+  # Checks every page in site/ for accessibility problems (tests/a11y/check.mjs).
+  # Built from tests/a11y; runs on the tests network with no route to the internet.
+  a11y:
+    <<: *hardened
+    build: tests/a11y
+    image: neighborhood-website-a11y
+    environment:
+      BASE_URL: http://web:8080
+      HOME: /tmp
+    volumes: [./site:/site:ro]
+    networks: [tests]
+    depends_on: [web]
+    mem_limit: 512m
+    # Chromium's threads count toward this limit: it peaked at 105 (2026-12-17), so 100
+    # made it crash now and then.
+    pids_limit: 256
+
+networks:
+  tests:
+    internal: true

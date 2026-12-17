@@ -1,0 +1,22 @@
+services:
+  web:
+    build: .
+    image: neighborhood-website
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+    # Keep at most 3 log files of 10 MB each (Docker keeps everything by default).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

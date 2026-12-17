@@ -1,0 +1,2 @@
+# Calendar files need Windows-style line endings (CRLF, RFC 5545) on every checkout.
+*.ics text eol=crlf

@@ -1,0 +1,150 @@
+/* Theme: the only colors and fonts used on the site. */
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1f2421, #e9e7e2);
+  --muted: light-dark(#545c56, #a8afa9);
+  --bg: light-dark(#fbfaf6, #121513);
+  --surface: light-dark(#f0ede4, #1b201c);
+  --line: light-dark(#d9d4c7, #323a34);
+  --brand: light-dark(#2f5d3a, #9fd3a8);
+  --on-brand: light-dark(#ffffff, #102014);
+  --accent: light-dark(#a1401a, #f2a477);
+  --focus: light-dark(#b45309, #fbbf24);
+  --footer-bg: light-dark(#21402a, #0b0e0c);
+  --footer-text: light-dark(#e6eee7, #c9d1ca);
+  --footer-link: light-dark(#ffffff, #9fd3a8);
+  --rule: 1px solid var(--line);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font: 1.125rem/1.6 system-ui, sans-serif;
+}
+
+/* Elements */
+body { margin: 0; background: var(--bg); color: var(--text); }
+h1, h2, h3, p { max-width: 65ch; }
+h1, h2, h3 { margin: 0; line-height: 1.2; text-wrap: balance; }
+h1, h2, h3, .site-name, .footer-name { font-family: var(--serif); font-weight: 700; }
+h1 { margin-bottom: 0.75rem; font-size: clamp(2.25rem, 1.6rem + 2.8vw, 3.5rem); }
+h2 { margin-bottom: 1.5rem; font-size: 1.75rem; }
+h3 { font-size: 1.2rem; }
+a { color: var(--brand); text-underline-offset: 0.15em; }
+img { display: block; max-width: 100%; height: auto; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* Reusable pieces */
+.wrap { max-width: 64rem; margin-inline: auto; padding-inline: 1.25rem; }
+.lead, .meta { color: var(--muted); }
+.meta { font-size: 1rem; }
+nav ul, .list { margin: 0; padding: 0; list-style: none; }
+.list { display: grid; gap: 1.25rem; }
+.list p { margin: 0.25rem 0 0; }
+.list + p { margin: 1.5rem 0 0; }
+
+.button {
+  display: inline-block;
+  padding: 0.75rem 1.5rem;
+  border-radius: 0.5rem;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Underline on hover, and on the current page's nav link. */
+.button:hover, nav a:hover, nav a[aria-current="page"] {
+  text-decoration: underline 2px;
+}
+
+/* Hidden until reached with the keyboard; then shown over the header. */
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--bg);
+}
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header */
+.site-header { border-bottom: var(--rule); }
+.header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding-block: 1rem;
+}
+.site-name, nav a { color: var(--text); text-decoration: none; }
+.site-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.375rem;
+}
+.site-name svg { flex: none; color: var(--brand); }
+nav ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
+nav a[aria-current="page"] { color: var(--brand); }
+
+/* Welcome: text beside the photo when there's room, stacked on phones. */
+.hero {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+  padding-block: 3rem;
+}
+.hero img { border-radius: 0.75rem; }
+.lead { margin-top: 0; font-size: 1.375rem; }
+@media (min-width: 48rem) {
+  .hero { grid-template-columns: 1fr 1fr; gap: 3rem; padding-block: 4rem; }
+}
+
+/* Events and news on a tinted band, side by side when there's room. */
+.band { padding-block: 3rem; border-block: var(--rule); background: var(--surface); }
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 3rem;
+}
+.events li { display: flex; align-items: flex-start; gap: 1rem; }
+.news li + li { padding-top: 1.25rem; border-top: var(--rule); }
+.news .meta { margin: 0 0 0.25rem; }
+
+/* A small calendar page: the month (in a span) over the day. */
+.date {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  width: 3.75rem;
+  padding-block: 0.375rem;
+  border: var(--rule);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.date span {
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* Footer: dark in both themes, so it keeps the bright focus ring. */
+.site-footer {
+  --focus: #fbbf24;
+  padding-block: 2.5rem;
+  background: var(--footer-bg);
+  color: var(--footer-text);
+  font-size: 1rem;
+}
+.site-footer a { color: var(--footer-link); }
+.site-footer p { margin: 0.25rem 0; }
+.footer-name { font-size: 1.25rem; }
+.credit { margin-top: 1rem; font-size: 0.875rem; }
