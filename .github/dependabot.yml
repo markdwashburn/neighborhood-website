@@ -1,22 +1,22 @@
 # Weekly checks for new versions of everything pinned in this repository. Each update
 # arrives as a pull request, and its tests must pass before it can be merged. New
-# versions wait 7 days first, so a bad or hijacked release is usually caught before it
-# reaches us.
+# versions wait 14 days first, so a bad or hijacked release is usually caught before it
+# reaches us. Security updates don't wait: the cooldown applies only to version updates.
 version: 2
 updates:
   - package-ecosystem: docker          # FROM lines in the two Dockerfiles
     directories: ["/", "/tests/a11y"]
     schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    cooldown: { default-days: 14 }
   - package-ecosystem: docker-compose  # test images in tests/compose.yaml
     directory: /tests
     schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    cooldown: { default-days: 14 }
   - package-ecosystem: npm             # tests/a11y/package-lock.json
     directory: /tests/a11y
     schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    cooldown: { default-days: 14 }
   - package-ecosystem: github-actions  # actions in .github/workflows
     directory: /
     schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    cooldown: { default-days: 14 }

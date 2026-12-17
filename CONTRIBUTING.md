@@ -11,6 +11,12 @@ Changes go through pull requests; `main` is protected.
 7. To release, in a pull request: rename "Unreleased" to the new version and today's date
    (`## [0.2.0] - YYYY-MM-DD`), add an empty "Unreleased" above it, and update the links
    at the bottom of the file. Merging it tags the version and publishes the release.
+   Check what changed since the last release (`git log vX.Y.Z..main`): Dependabot
+   doesn't write changelog entries, so add one for each of its updates to the site's own
+   `Dockerfile` (under "Security" if it fixes a vulnerability, otherwise "Changed").
+8. Before merging a Dependabot pull request that warns "Cooldown could not be applied"
+   (images from ghcr.io, which doesn't publish release dates), check the release date in
+   its notes and wait until the release is 14 days old.
 
 By contributing, you agree that your contribution is under this project's license (0BSD,
 see `LICENSE`).

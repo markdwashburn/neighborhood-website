@@ -17,11 +17,13 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    gh api -X PUT "repos/$R/private-vulnerability-reporting"
    gh api -X PUT "repos/$R/vulnerability-alerts"
    gh api -X PUT "repos/$R/automated-security-fixes"
+   gh api -X PUT "repos/$R/immutable-releases"
    ```
 
    This turns off unused features (wiki, projects, discussions), merges each pull
    request as one commit, blocks pushes that contain secrets, gives workflows a
-   read-only token, and turns on private vulnerability reports and Dependabot.
+   read-only token, turns on private vulnerability reports and Dependabot, and makes
+   published releases unchangeable (their tags can't be moved or deleted).
 
 2. Push your copy:
 
