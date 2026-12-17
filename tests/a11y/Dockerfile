@@ -11,5 +11,6 @@ RUN npm ci --no-audit --no-fund \
  && npx playwright install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY check.mjs ./
-USER node
+# The image's unprivileged node user, by number so any host can resolve it.
+USER 1000
 CMD ["node", "check.mjs"]
