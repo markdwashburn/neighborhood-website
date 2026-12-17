@@ -82,3 +82,27 @@ jobs:
           trivy image --ignore-unfixed --input /work/site.tar
           trivy fs --ignore-unfixed --scanners vuln /repo/tests/a11y
           trivy config --severity MEDIUM,HIGH,CRITICAL /repo
+
+  # Publishes a release when a merge to main adds a new version to CHANGELOG.md: a
+  # "## [X.Y.Z] - YYYY-MM-DD" heading with no release yet. Runs only after both checks
+  # pass. Its notes are that version's section of the changelog.
+  release:
+    if: github.event_name == 'push'
+    needs: [tests, vulnerabilities]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # only this job can write: it creates the tag and the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release the newest version in CHANGELOG.md, if it's new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$/\1/p' CHANGELOG.md | head -n 1)
+          if [ -z "$version" ]; then echo "No version in CHANGELOG.md"; exit 0; fi
+          if gh release view "v$version" > /dev/null 2>&1; then echo "v$version is already released"; exit 0; fi
+          awk -v v="$version" '/^\[[^]]+\]: / { exit } /^## \[/ { if (on) exit; on = index($0, "## [" v "]") == 1; next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --notes-file "$RUNNER_TEMP/notes.md"

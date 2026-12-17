@@ -20,6 +20,8 @@ early development: anything may change between them.
 - CI on GitHub: the tests and a known-vulnerability scan on every pull request and every
   week, plus Dependabot updates.
 - A security policy, a contributing guide, a pull request template and a GitHub setup guide.
+- Automatic releases: merging a new version heading in `CHANGELOG.md` tags it and
+  publishes a GitHub release.
 
 [unreleased]: https://github.com/markdwashburn/neighborhood-website/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/markdwashburn/neighborhood-website/releases/tag/v0.1.0
