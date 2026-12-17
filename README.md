@@ -95,8 +95,8 @@ docker compose -f compose.yaml -f tests/compose.yaml down
 ```
 
 GitHub runs the same setup and tests on every pull request
-(`.github/workflows/ci.yml`). There, the accessibility image is built with GitHub's
-build cache.
+(`.github/workflows/ci.yml`). There, the built accessibility image is kept between
+runs and rebuilt only when `tests/a11y/` changes.
 
 ## Known-vulnerability scan
 
