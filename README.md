@@ -52,6 +52,9 @@ git checkout "$(git describe --tags --abbrev=0)"
 
 ## Documentation
 
+The pages below are also published as a website:
+https://markdwashburn.github.io/neighborhood-website/
+
 | To | Read |
 | --- | --- |
 | Sign in and change what the site says | [Edit the site](docs/edit-the-site.md) |

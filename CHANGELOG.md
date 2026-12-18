@@ -52,6 +52,9 @@ early development: anything may change between them.
 - The documentation moved from README.md to pages in `docs/`: how to edit the site, run
   it and test it, the content format, what the site and editor do, and security.
   README.md links to each.
+  The pages are also published as a website with GitHub Pages, and
+  [Set up a GitHub repository](docs/github.md) gained steps for that and for code
+  scanning.
 - The license is now the PolyForm Noncommercial License 1.0.0: commercial use isn't
   allowed, and shared copies must include the license and a credit to this project.
 
