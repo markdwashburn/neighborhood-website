@@ -12,13 +12,6 @@ import (
 	"time"
 )
 
-// timeFormat is how times are stored: UTC, to the second. Text in this format
-// sorts in time order, which the queries below rely on.
-const timeFormat = "2006-01-02T15:04:05Z"
-
-// errNotFound means the person, link or session doesn't exist (or has expired).
-var errNotFound = errors.New("not found")
-
 // errEmailTaken means a person with that email address already exists.
 var errEmailTaken = errors.New("someone with that email address already exists")
 
@@ -32,8 +25,6 @@ type User struct {
 	TOTPSecret   []byte // encrypted; empty until enrollment has started
 	Disabled     bool
 }
-
-func stamp(t time.Time) string { return t.UTC().Format(timeFormat) }
 
 // CreateUser adds a person who hasn't enrolled yet and returns their ID.
 func (s *Store) CreateUser(ctx context.Context, email, name string, role Role, now time.Time) (int64, error) {
@@ -59,10 +50,10 @@ func (s *Store) CreateUser(ctx context.Context, email, name string, role Role, n
 
 const userColumns = `u.id, u.email, u.name, u.role, COALESCE(u.password_hash, ''), u.totp_secret, u.disabled`
 
-func scanUser(row interface{ Scan(...any) error }, extra ...any) (*User, error) {
+func scanUser(from row, extra ...any) (*User, error) {
 	var u User
 	var role string
-	err := row.Scan(append([]any{&u.ID, &u.Email, &u.Name, &role, &u.PasswordHash, &u.TOTPSecret, &u.Disabled}, extra...)...)
+	err := from.Scan(append([]any{&u.ID, &u.Email, &u.Name, &role, &u.PasswordHash, &u.TOTPSecret, &u.Disabled}, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -312,23 +303,4 @@ func audit(ctx context.Context, tx *sql.Tx, userID int64, action, detail string,
 		`INSERT INTO audit_log (at, user_id, action, detail) VALUES (?, NULLIF(?, 0), ?, ?)`,
 		stamp(now), userID, action, detail)
 	return err
-}
-
-// inTx runs change inside one transaction: all of it happens, or none.
-func (s *Store) inTx(ctx context.Context, change func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("database: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }() // does nothing after a commit
-	if err := change(tx); err != nil {
-		if errors.Is(err, errNotFound) {
-			return err
-		}
-		return fmt.Errorf("database: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("database: %w", err)
-	}
-	return nil
 }

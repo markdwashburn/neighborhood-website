@@ -1,12 +1,13 @@
 package main
 
-// The editor: the web pages where people sign in and change the site's content
-// (the content pages themselves are in server_editing.go). It listens only on the
-// internal network; the web server passes the editor's address on to it. The
+// The editor: the web server behind the pages where people sign in and change the
+// site's content. This file holds the server itself, its list of addresses, the
+// parts every page shares and the checks that a request comes from a signed-in
+// person with the right permission. The pages are in the other server_*.go files. The editor listens only on
+// the internal network; the web server passes the editor's address on to it. The
 // public site never comes through here.
 
 import (
-	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -16,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -152,7 +152,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 // view is what every editor page shows. Each page that shows more has its own
-// type below, with a view inside it.
+// type, with a view inside it, in that page's file.
 type view struct {
 	Title    string
 	SiteName string
@@ -163,7 +163,8 @@ type view struct {
 
 func (v *view) common() *view { return v }
 
-// editorPage is the data for one editor page: a *view, or one of the types below.
+// editorPage is the data for one editor page: a *view, or a type with a view
+// inside it.
 type editorPage interface{ common() *view }
 
 // messageView is a page that only says something. Fields, if any, are shown
@@ -172,51 +173,6 @@ type messageView struct {
 	view
 	Message string
 	Fields  []field
-}
-
-// homeView is the list of content.
-type homeView struct {
-	view
-	SiteItem *listed
-	Events   []listed
-	News     []listed
-}
-
-// itemView is one item's form.
-type itemView struct {
-	view
-	Item        *Item
-	Status      string
-	SavedAt     string
-	Fields      []field
-	Preview     template.HTML
-	CanPublish  bool
-	CanTakeDown bool // it's on the site, and isn't the general text, which always is
-	Invalid     bool // some fields have problems, listed above the form
-}
-
-// historyView is one item's saved versions.
-type historyView struct {
-	view
-	Item     *Item
-	Versions []shownVersion
-}
-
-// enrollView is the page where a new person sets up their sign-in.
-type enrollView struct {
-	view
-	Enrollee    *User
-	Token       string
-	Secret      string
-	QR          template.URL
-	MinPassword int
-	MaxPassword int
-}
-
-// codesView shows a person's new recovery codes, once.
-type codesView struct {
-	view
-	Codes []string
 }
 
 // render writes one page. A page that fails to build is a bug in a template.
@@ -281,6 +237,31 @@ func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) *User {
 	return user
 }
 
+// allowed returns the signed-in person if their role includes the permission.
+// Otherwise it answers the request (sign in, or "not allowed") and returns nil.
+func (s *Server) allowed(w http.ResponseWriter, r *http.Request, p Permission) *User {
+	user := s.signedIn(w, r)
+	if user == nil || !s.may(w, r, user, p) {
+		return nil
+	}
+	return user
+}
+
+// may reports whether the person's role includes the permission. If not, it
+// answers the request with "not allowed" and records the refusal.
+func (s *Server) may(w http.ResponseWriter, r *http.Request, user *User, p Permission) bool {
+	if !user.Role.Can(p) {
+		s.log.WarnContext(r.Context(), "refused", "user", user.ID, "permission", string(p), "path", r.Pattern)
+		if err := s.st.Audit(r.Context(), user.ID, "refused", string(p)+" "+r.Pattern, s.now()); err != nil {
+			s.fail(w, r, err)
+			return false
+		}
+		s.message(w, r, http.StatusForbidden, "Not allowed", "Your account isn't allowed to do that.")
+		return false
+	}
+	return true
+}
+
 func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -292,276 +273,3 @@ func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {
 		SameSite: http.SameSiteStrictMode,
 	})
 }
-
-func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.user(r); err == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
-	s.render(w, r, http.StatusOK, "login", &view{Title: "Sign in"})
-}
-
-// login checks an email address, password and code. Whatever is wrong, the
-// answer is the same, so it gives nothing away about which accounts exist.
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ctx, now := r.Context(), s.now()
-	email := normalizeEmail(r.PostFormValue("email"))
-	password, code := r.PostFormValue("password"), normalizeCode(r.PostFormValue("code"))
-	who := hashSecret(email)
-
-	// The try is counted before it's checked, so that many tries sent at the same
-	// moment can't all slip in ahead of the slow-down.
-	allowed, tries, err := s.st.CountLogin(ctx, who, now, failuresFade, loginWait)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if !allowed {
-		s.render(w, r, http.StatusTooManyRequests, "login", &view{Title: "Sign in",
-			Problem: "Too many tries. Wait a few minutes, then try again."})
-		return
-	}
-
-	user, how, err := s.checkLogin(ctx, email, password, code, now)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if user == nil {
-		s.log.InfoContext(ctx, "sign-in failed", "failures", tries)
-		s.render(w, r, http.StatusUnauthorized, "login", &view{Title: "Sign in",
-			Problem: "That email address, password or code isn't right."})
-		return
-	}
-
-	token := newToken()
-	err = errors.Join(
-		s.st.ClearLoginFailures(ctx, who),
-		s.st.AddSession(ctx, user.ID, hashSecret(token), now),
-	)
-	if err == nil && how == "recovery code" {
-		err = s.st.Audit(ctx, user.ID, "used a recovery code", "", now)
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.log.InfoContext(ctx, "signed in", "user", user.ID, "with", how)
-	s.setCookie(w, token, 0)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-// checkLogin returns the person the email address, password and code belong to,
-// and whether the code was from the authenticator or a recovery code. It returns
-// nil if anything doesn't match.
-func (s *Server) checkLogin(ctx context.Context, email, password, code string, now time.Time) (*User, string, error) {
-	user, err := s.st.UserByEmail(ctx, email)
-	if errors.Is(err, errNotFound) || (err == nil && (user.PasswordHash == "" || user.Disabled)) {
-		verifyPassword(password, dummyHash) // take as long as a real check would
-		return nil, "", nil
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	if !verifyPassword(password, user.PasswordHash) {
-		return nil, "", nil
-	}
-
-	if len(code) != 6 { // not an authenticator code: perhaps a recovery code
-		ok, err := s.st.UseRecoveryCode(ctx, user.ID, hashSecret(code))
-		if err != nil || !ok {
-			return nil, "", err
-		}
-		return user, "recovery code", nil
-	}
-	secret, err := s.sealer.Open(user.ID, user.TOTPSecret)
-	if err != nil {
-		return nil, "", err
-	}
-	step, ok := totpStep(secret, code, now)
-	if !ok {
-		return nil, "", nil
-	}
-	// A code works once: someone who saw it typed can't use it again.
-	if fresh, err := s.st.UseTOTPStep(ctx, user.ID, step); err != nil || !fresh {
-		return nil, "", err
-	}
-	return user, "authenticator", nil
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	s.signOut(w, r, false)
-}
-
-func (s *Server) logoutEverywhere(w http.ResponseWriter, r *http.Request) {
-	s.signOut(w, r, true)
-}
-
-func (s *Server) signOut(w http.ResponseWriter, r *http.Request, everywhere bool) {
-	user := s.signedIn(w, r)
-	if user == nil {
-		return
-	}
-	var err error
-	if everywhere {
-		err = s.st.EndAllSessions(r.Context(), user.ID, s.now())
-	} else if c, cerr := r.Cookie(sessionCookie); cerr == nil {
-		err = s.st.EndSession(r.Context(), user.ID, hashSecret(c.Value), s.now())
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.setCookie(w, "", -1)
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-// enrollee returns the person an enrollment link is for, with their
-// authenticator secret, which is made the first time the link is opened. If the
-// link doesn't work (any more), it answers the request and returns nil.
-func (s *Server) enrollee(w http.ResponseWriter, r *http.Request) (*User, string) {
-	ctx, link := r.Context(), hashSecret(r.PathValue("token"))
-	user, err := s.st.EnrollmentUser(ctx, link, s.now())
-	if err == nil && len(user.TOTPSecret) == 0 {
-		// The first time the link is opened. If two requests get here at the same
-		// moment, only one secret is stored, and both read that one back.
-		if err = s.st.SetTOTPSecret(ctx, user.ID, s.sealer.Seal(user.ID, newTOTPSecret())); err == nil {
-			user, err = s.st.EnrollmentUser(ctx, link, s.now())
-		}
-	}
-	if errors.Is(err, errNotFound) {
-		s.linkGone(w, r)
-		return nil, ""
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return nil, ""
-	}
-	secret, err := s.sealer.Open(user.ID, user.TOTPSecret)
-	if err != nil {
-		s.fail(w, r, err)
-		return nil, ""
-	}
-	return user, secret
-}
-
-// linkGone answers a request for an enrollment link that was used, replaced or
-// has expired.
-func (s *Server) linkGone(w http.ResponseWriter, r *http.Request) {
-	s.message(w, r, http.StatusNotFound, "This link doesn't work",
-		"The link was already used or is too old. If you have just set up your sign-in with it, you can sign in now. "+
-			"Otherwise, ask the person who invited you for a new link.")
-}
-
-func (s *Server) enrollPage(w http.ResponseWriter, r *http.Request, status int, user *User, secret, problem string) {
-	site, _ := s.st.SiteInfo(r.Context())
-	qr, err := totpQR(site+" editor", user.Email, secret)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.render(w, r, status, "enroll", &enrollView{
-		view:     view{Title: "Set up your sign-in", Problem: problem},
-		Enrollee: user, Token: r.PathValue("token"),
-		Secret: secret, QR: template.URL(qr), //nolint:gosec // an image this program just made, not anyone's input
-		MinPassword: minPasswordLength, MaxPassword: maxPasswordLength,
-	})
-}
-
-func (s *Server) enrollForm(w http.ResponseWriter, r *http.Request) {
-	if user, secret := s.enrollee(w, r); user != nil {
-		s.enrollPage(w, r, http.StatusOK, user, secret, "")
-	}
-}
-
-func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
-	user, secret := s.enrollee(w, r)
-	if user == nil {
-		return
-	}
-	ctx, now := r.Context(), s.now()
-	password := r.PostFormValue("password")
-	_, codeOK := totpStep(secret, normalizeCode(r.PostFormValue("code")), now)
-	var problem string
-	switch err := checkNewPassword(password); {
-	case err != nil:
-		problem = "Choose another password: " + err.Error() + "."
-	case password != r.PostFormValue("confirm"):
-		problem = "The two passwords aren't the same. Type them again."
-	case !codeOK:
-		problem = "That code isn't right. Enter the six-digit code your authenticator app is showing."
-	}
-	if problem != "" {
-		s.enrollPage(w, r, http.StatusBadRequest, user, secret, problem)
-		return
-	}
-
-	codes := newRecoveryCodes()
-	hashes := make([][]byte, len(codes))
-	for i, c := range codes {
-		hashes[i] = hashSecret(normalizeCode(c))
-	}
-	// The code typed here still works for signing in straight away: it only
-	// showed that the authenticator is set up.
-	err := s.st.CompleteEnrollment(ctx, hashSecret(r.PathValue("token")), hashPassword(password), hashes, now)
-	if errors.Is(err, errNotFound) { // used a moment ago, by a second press of the button perhaps
-		s.linkGone(w, r)
-		return
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.log.InfoContext(ctx, "enrolled", "user", user.ID)
-	s.render(w, r, http.StatusOK, "codes", &codesView{view{Title: "Save your recovery codes"}, codes})
-}
-
-// Invite adds a person and returns the one-time link where they choose a
-// password and set up their authenticator. For someone who exists but hasn't
-// enrolled, it makes a new link in place of the old one. For someone who has
-// enrolled, it does that only with reset, which first removes their password,
-// authenticator and recovery codes: the way back in for a person who lost them.
-func Invite(ctx context.Context, st *Store, email, name string, role Role, reset bool, editorURL string, now time.Time) (string, error) {
-	base, _, err := editorAddress(editorURL)
-	if err != nil {
-		return "", err
-	}
-	email = normalizeEmail(email)
-	if !emailLike.MatchString(email) || len(email) > 254 {
-		return "", fmt.Errorf("%q doesn't look like an email address", email)
-	}
-	user, err := st.UserByEmail(ctx, email)
-	var id int64
-	switch {
-	case errors.Is(err, errNotFound) && reset:
-		return "", fmt.Errorf("nobody has the email address %q", email)
-	case errors.Is(err, errNotFound):
-		if name == "" || len(name) > 100 {
-			return "", errors.New("give the person's name (up to 100 characters)")
-		}
-		id, err = st.CreateUser(ctx, email, name, role, now)
-	case err != nil:
-	case user.Role != role:
-		return "", fmt.Errorf("%s has the role %q, not %q", email, user.Role, role)
-	case reset:
-		id, err = user.ID, st.ResetSignIn(ctx, user.ID, now)
-	case user.PasswordHash != "":
-		return "", fmt.Errorf("%w, and has set up their sign-in (to start that over, add -reset)", errEmailTaken)
-	default:
-		id = user.ID
-	}
-	if err != nil {
-		return "", err
-	}
-	token := newToken()
-	if err := st.AddEnrollment(ctx, id, hashSecret(token), now.Add(enrollmentFor)); err != nil {
-		return "", err
-	}
-	if err := st.Audit(ctx, id, "invited", "role "+string(role), now); err != nil {
-		return "", err
-	}
-	return base + "/enroll/" + token, nil
-}
-
-// emailLike is a loose check: something, an @, something with a dot.
-var emailLike = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
