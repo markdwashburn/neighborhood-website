@@ -66,9 +66,10 @@ sites of an earlier run, so the tests always show the content folders as they ar
 
 ## Tests on GitHub
 
-GitHub runs the same setup and tests on every pull request
-(`.github/workflows/ci.yml`). There, the built accessibility image is kept between
-runs and rebuilt only when `tests/a11y/` changes.
+GitHub runs the same tests on every pull request (`.github/workflows/ci.yml`), as two
+jobs at the same time to shorten the wait: `go-tests` runs `go` and `go-lint`, and
+`site-tests` runs the rest. There, the built accessibility image is kept between runs
+and rebuilt only when `tests/a11y/` changes.
 
 ## Scan for known vulnerabilities
 
