@@ -24,6 +24,8 @@ early development: anything may change between them.
 - Checking a content folder is now `render check` in place of the `-check` flag.
 - Building the page builder's image downloads Go libraries (checked against
   `app/go.sum`); it used to need no downloads beyond the base images.
+- The license is now the PolyForm Noncommercial License 1.0.0: commercial use isn't
+  allowed, and shared copies must include the license and a credit to this project.
 
 ## [0.3.0] - 2026-12-17
 

@@ -10,5 +10,7 @@
       container privileges) and why that's safe.
 - [ ] No personal information or secrets: placeholders only.
 - [ ] Docs updated: README, `docs/`, and license notes for any new tool or content.
+- [ ] I agree to the contribution terms in `CONTRIBUTING.md` (license and maintainer
+      grant).
 
 ## Docs this makes stale

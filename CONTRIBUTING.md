@@ -18,5 +18,13 @@ Changes go through pull requests; `main` is protected.
    (images from ghcr.io, which doesn't publish release dates), check the release date in
    its notes and wait until the release is 14 days old.
 
-By contributing, you agree that your contribution is under this project's license (0BSD,
-see `LICENSE`).
+By contributing, you agree to both of these:
+
+- Your contribution is under this project's license (see `LICENSE`).
+- You also give the project's maintainer (the owner of the
+  `markdwashburn/neighborhood-website` repository on GitHub) a perpetual, worldwide,
+  non-exclusive, royalty-free, irrevocable license to use, copy, change and distribute
+  your contribution, and to license it to others under any terms, including commercial
+  ones. You keep the copyright to your contribution.
+
+Contribute only work that you wrote or have the right to submit on these terms.
