@@ -76,3 +76,34 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    can't be merged. Dependabot's commits and the commits GitHub makes when merging are
    signed already; sign your own by following GitHub's guide,
    https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification.
+
+4. Turn on code scanning, which checks the code itself (Go, JavaScript and the
+   workflow file) for security mistakes, using GitHub's CodeQL:
+
+   ```sh
+   gh api -X PATCH "repos/$R/code-scanning/default-setup" \
+     -f state=configured -f query_suite=default
+   ```
+
+   GitHub then scans every pull request and adds its result to the pull request's
+   checks. Nothing is added to the repository. To list what it has found (nothing is
+   printed when there are no findings):
+
+   ```sh
+   gh api "repos/$R/code-scanning/alerts" --jq '.[] | {rule: .rule.id, state}'
+   ```
+
+5. Optional: publish the pages in `docs/` as a website with GitHub Pages:
+
+   ```sh
+   gh api -X POST "repos/$R/pages" -f build_type=legacy \
+     -f "source[branch]=main" -f "source[path]=/docs"
+   ```
+
+   The pages are then public at `https://OWNER.github.io/REPO/`, a minute or two after
+   the command, and are published again after each change to `docs/` on `main`. To see
+   whether the site is built:
+
+   ```sh
+   gh api "repos/$R/pages" --jq '{status, html_url}'
+   ```
