@@ -7,7 +7,6 @@
   --surface: light-dark(#f0ede4, #1b201c);
   --line: light-dark(#d9d4c7, #323a34);
   --brand: light-dark(#2f5d3a, #9fd3a8);
-  --on-brand: light-dark(#ffffff, #102014);
   --accent: light-dark(#a1401a, #f2a477);
   --focus: light-dark(#b45309, #fbbf24);
   --footer-bg: light-dark(#21402a, #0b0e0c);
@@ -39,18 +38,8 @@ nav ul, .list { margin: 0; padding: 0; list-style: none; }
 .list p { margin: 0.25rem 0 0; }
 .list + p { margin: 1.5rem 0 0; }
 
-.button {
-  display: inline-block;
-  padding: 0.75rem 1.5rem;
-  border-radius: 0.5rem;
-  background: var(--brand);
-  color: var(--on-brand);
-  font-weight: 600;
-  text-decoration: none;
-}
-
 /* Underline on hover, and on the current page's nav link. */
-.button:hover, nav a:hover, nav a[aria-current="page"] {
+nav a:hover, nav a[aria-current="page"] {
   text-decoration: underline 2px;
 }
 

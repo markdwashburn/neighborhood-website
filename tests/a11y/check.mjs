@@ -1,6 +1,6 @@
-// Checks every HTML page in site/ for accessibility problems with axe-core
-// (WCAG 2.0, 2.1 and 2.2, levels A and AA), in light and dark mode.
-// Exits 1 if any page has a problem.
+// Checks every HTML page of the rendered site (mounted at /site) for accessibility
+// problems with axe-core (WCAG 2.0, 2.1 and 2.2, levels A and AA), in light and dark
+// mode. Exits 1 if any page has a problem.
 import { readdirSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { chromium } from "playwright";
@@ -13,7 +13,7 @@ url.hostname = (await lookup(url.hostname)).address;
 const base = url.origin;
 const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-// site/index.html is served as /, site/about.html as /about.html.
+// /site/index.html is served as /, /site/about.html as /about.html.
 const paths = readdirSync("/site", { recursive: true })
   .filter((file) => file.endsWith(".html"))
   .map((file) => "/" + file.replace(/(^|\/)index\.html$/, "$1"));
