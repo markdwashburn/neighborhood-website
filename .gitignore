@@ -1,0 +1,7 @@
+# The site's data never goes into git: databases, and the backups and exports the
+# README's commands write (they can hold content that isn't public).
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.tar

@@ -3,5 +3,7 @@
 *
 !*.go
 !go.mod
+!go.sum
+!migrations/
 !static/
 !templates/

@@ -1,8 +1,8 @@
 package main
 
 // The site's content: what content.json may contain, and the checks it must pass.
-// Everything here is treated as untrusted data (it comes from an instance repo),
-// even though trusted people write it.
+// Everything here is treated as untrusted data, even though trusted people write it,
+// both when it's read from a content folder and when it comes back out of the database.
 
 import (
 	"bytes"
@@ -38,26 +38,32 @@ const (
 // Content is the whole of content.json. Only schemaVersion and siteName are required;
 // every other field may be left out, and the page then leaves out what depends on it.
 type Content struct {
-	SchemaVersion    int      `json:"schemaVersion"`
+	SchemaVersion int     `json:"schemaVersion"`
+	Site                  // the fields below are written at the top level of content.json
+	Events        []Event `json:"events,omitempty"`
+	News          []News  `json:"news,omitempty"`
+}
+
+// Site is the site's general text and settings: everything that isn't an event or a
+// news item. The database keeps it as one item.
+type Site struct {
 	SiteName         string   `json:"siteName"`
-	OrganizationName string   `json:"organizationName"`
-	Tagline          string   `json:"tagline"`
-	Description      string   `json:"description"`
-	Intro            []string `json:"intro"`
-	SiteURL          string   `json:"siteUrl"`
-	TimeZone         string   `json:"timeZone"`
-	Photo            *Photo   `json:"photo"`
-	Events           []Event  `json:"events"`
-	News             []News   `json:"news"`
-	Social           Social   `json:"social"`
+	OrganizationName string   `json:"organizationName,omitempty"`
+	Tagline          string   `json:"tagline,omitempty"`
+	Description      string   `json:"description,omitempty"`
+	Intro            []string `json:"intro,omitempty"`
+	SiteURL          string   `json:"siteUrl,omitempty"`
+	TimeZone         string   `json:"timeZone,omitempty"`
+	Photo            *Photo   `json:"photo,omitempty"`
+	Social           Social   `json:"social,omitzero"`
 }
 
 // Photo is the page's one photo. Alt text is required whenever there's a photo.
 type Photo struct {
-	File    string  `json:"file"`
-	Alt     string  `json:"alt"`
-	Caption string  `json:"caption"`
-	Credit  *Credit `json:"credit"`
+	File    string  `json:"file,omitempty"`
+	Alt     string  `json:"alt,omitempty"`
+	Caption string  `json:"caption,omitempty"`
+	Credit  *Credit `json:"credit,omitempty"`
 
 	// Filled in by ReadFile.
 	Width  int    `json:"-"`
@@ -67,16 +73,16 @@ type Photo struct {
 
 // Credit names who made the photo, with an optional link to its source.
 type Credit struct {
-	Text string `json:"text"`
-	URL  string `json:"url"`
+	Text string `json:"text,omitempty"`
+	URL  string `json:"url,omitempty"`
 }
 
 // Event is one entry in the events list and the calendar feed.
 type Event struct {
-	Title    string `json:"title"`
-	Start    string `json:"start"` // local time, such as 2027-01-07T19:00
-	End      string `json:"end"`
-	Location string `json:"location"`
+	Title    string `json:"title,omitempty"`
+	Start    string `json:"start,omitempty"` // local time, such as 2027-01-07T19:00
+	End      string `json:"end,omitempty"`
+	Location string `json:"location,omitempty"`
 
 	// Filled in by Check.
 	StartTime time.Time `json:"-"`
@@ -93,9 +99,9 @@ func (e Event) ends() time.Time {
 
 // News is one news item.
 type News struct {
-	Date    string `json:"date"` // such as 2026-12-10
-	Title   string `json:"title"`
-	Summary string `json:"summary"`
+	Date    string `json:"date,omitempty"` // such as 2026-12-10
+	Title   string `json:"title,omitempty"`
+	Summary string `json:"summary,omitempty"`
 
 	// Filled in by Check.
 	DateTime time.Time `json:"-"`
@@ -103,8 +109,8 @@ type News struct {
 
 // Social holds links to the neighborhood's social media pages.
 type Social struct {
-	Facebook  string `json:"facebook"`
-	Instagram string `json:"instagram"`
+	Facebook  string `json:"facebook,omitempty"`
+	Instagram string `json:"instagram,omitempty"`
 }
 
 // A photo file name: letters, digits, dots, dashes and underscores, ending in a

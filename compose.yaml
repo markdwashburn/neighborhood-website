@@ -1,5 +1,5 @@
-# Runs the site: "render" builds the pages from the content folder, then "web"
-# serves them. Start with: docker compose up -d --build
+# Runs the site: "render" builds the pages from the content in its database, then
+# "web" serves them. Start with: docker compose up -d --build
 
 # Safety settings shared by both containers (merged in with "<<: *hardened").
 x-hardened: &hardened
@@ -19,16 +19,19 @@ x-hardened: &hardened
       max-file: "3"
 
 services:
-  # Runs once: checks the content and writes the finished site into the "public"
-  # volume, then exits. If the content has a problem, it prints what's wrong, exits
+  # Runs once: writes the finished site into the "public" volume, then exits. The
+  # content is in a database in the "data" volume; the first run fills it from the
+  # content folder. If the content has a problem, it prints what's wrong, exits
   # with an error and leaves the previous site in place, and "web" doesn't start.
   render:
     <<: *hardened
     build: app
     image: neighborhood-website-render
-    # The content folder; another one can be used with CONTENT_DIR=/path/to/content.
+    # The content folder, read on the first run and by "import"; another one can be
+    # used with CONTENT_DIR=/path/to/content.
     volumes:
       - ${CONTENT_DIR:-./content}:/content:ro
+      - data:/data
       - public:/out
     network_mode: none
     mem_limit: 128m
@@ -57,5 +60,8 @@ services:
     restart: unless-stopped
 
 volumes:
+  # The database and images: the site's content. Only "render" uses it. Unlike
+  # "public", it can't be rebuilt: back it up (README › Back up and restore).
+  data:
   # The finished site. Only "render" can write to it; "web" reads it.
   public:

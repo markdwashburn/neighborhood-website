@@ -25,7 +25,21 @@ x-rendered: &rendered
   render-minimal:
     condition: service_completed_successfully
 
+# A data folder kept in memory, in place of the "data" volume: each test run starts
+# with an empty database, so it always renders the content folder as it is now.
+# Docker makes the folder owned by root, so the mode lets the renderer's user write
+# to it (as in /tmp); nothing else runs in that container.
+x-fresh-data: &fresh-data
+  type: tmpfs
+  target: /data
+  tmpfs:
+    mode: 0o1777
+
 services:
+  render:
+    volumes:
+      - *fresh-data
+
   # The test copy of the site: no published port, only on the internal test network.
   web:
     ports: !reset []
@@ -39,6 +53,7 @@ services:
     extends: { file: compose.yaml, service: render }
     volumes:
       - ./tests/content-minimal:/content:ro
+      - *fresh-data
       - public-minimal:/out
 
   web-minimal:
@@ -81,13 +96,19 @@ services:
     # go test builds test programs in /tmp and runs them there.
     tmpfs: ["/tmp:exec"]
     network_mode: none
-    mem_limit: 1g
+    # Compiling the SQLite library doesn't reliably fit in 1g: the build cache in
+    # /tmp is kept in memory and counts too.
+    mem_limit: 3g
     pids_limit: 256
 
-  # Checks the Go code with golangci-lint's standard set of linters. No network.
+  # Checks the Go code with golangci-lint's standard set of linters. No network: its
+  # image (tests/go-lint/Dockerfile) already holds the libraries the code uses.
   go-lint:
     <<: *hardened
-    image: golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481
+    build:
+      context: app
+      dockerfile: ../tests/go-lint/Dockerfile
+    image: neighborhood-website-go-lint
     command: [golangci-lint, run, ./...]
     working_dir: /src
     environment:
@@ -97,7 +118,9 @@ services:
       GOTOOLCHAIN: local
     volumes: [./app:/src:ro]
     network_mode: none
-    mem_limit: 1g
+    # Checking the code compiles the SQLite library, which doesn't fit in 1g: the
+    # build cache in /tmp is kept in memory and counts too.
+    mem_limit: 3g
     pids_limit: 256
 
   # Checks that every HTML file of both test sites is valid. No network access.
@@ -155,11 +178,17 @@ services:
   dockerfiles:
     <<: *hardened
     image: hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
-    command: [hadolint, /repo/Dockerfile, /repo/app/Dockerfile, /repo/tests/a11y/Dockerfile]
+    command:
+      - hadolint
+      - /repo/Dockerfile
+      - /repo/app/Dockerfile
+      - /repo/tests/a11y/Dockerfile
+      - /repo/tests/go-lint/Dockerfile
     volumes:
       - ./Dockerfile:/repo/Dockerfile:ro
       - ./app/Dockerfile:/repo/app/Dockerfile:ro
       - ./tests/a11y/Dockerfile:/repo/tests/a11y/Dockerfile:ro
+      - ./tests/go-lint/Dockerfile:/repo/tests/go-lint/Dockerfile:ro
     network_mode: none
     mem_limit: 128m
 

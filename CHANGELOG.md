@@ -7,6 +7,24 @@ early development: anything may change between them.
 
 ## [Unreleased]
 
+### Added
+
+- The site's content is kept in a database (SQLite, in the new `data` volume), with
+  each item's earlier versions kept as history. This prepares for editing the content
+  in the browser.
+- New commands: `import` and `export` (the content, as a content folder), `backup`
+  and `restore` (the database and images), and `check`. README.md has the command
+  lines.
+
+### Changed
+
+- The content folder is read only the first time the site starts. After that, a
+  changed content folder takes effect only when you run `import`.
+- `docker compose down -v` now deletes the site's content, not only the built pages.
+- Checking a content folder is now `render check` in place of the `-check` flag.
+- Building the page builder's image downloads Go libraries (checked against
+  `app/go.sum`); it used to need no downloads beyond the base images.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
