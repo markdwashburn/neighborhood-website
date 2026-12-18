@@ -187,7 +187,7 @@ func TestLoadUnreadable(t *testing.T) {
 // TestCheckReportsAll checks that several problems are reported together, so they
 // can be fixed in one pass.
 func TestCheckReportsAll(t *testing.T) {
-	c := Content{SchemaVersion: 1, Tagline: " x", Social: Social{Facebook: "http://x"}}
+	c := Content{SchemaVersion: 1, Site: Site{Tagline: " x", Social: Social{Facebook: "http://x"}}}
 	err := c.Check()
 	for _, want := range []string{"siteName", "tagline", "social.facebook"} {
 		if err == nil || !strings.Contains(err.Error(), want) {

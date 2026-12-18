@@ -57,7 +57,7 @@ jobs:
       - name: Download the test tools and build the site
         run: |
           docker compose pull --ignore-buildable
-          docker compose build --pull web render go
+          docker compose build --pull web render go go-lint
       - name: Go
         run: docker compose run --rm --pull never go
       - name: Go lint

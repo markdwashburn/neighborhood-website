@@ -3,10 +3,11 @@
 A simple website for a neighborhood association or similar group. It runs in a
 container and is designed for other groups to set up and customize their own copy.
 
-Status: early development. The site is a single home page built from a content
-folder: the group's name and introduction, a photo, upcoming events with a calendar
-feed (`/calendar.ics`), news and social media links. Sections without content are
-left out.
+Status: early development. The site is a single home page: the group's name and
+introduction, a photo, upcoming events with a calendar feed (`/calendar.ics`), news
+and social media links. Sections without content are left out. The content is kept in
+a database, filled from a content folder the first time the site starts; editing it
+in the browser is the next step.
 
 ## Requirements
 
@@ -47,21 +48,49 @@ To stop it:
 docker compose down
 ```
 
+Don't add `-v` to that command on a site whose content you want to keep: it deletes
+the site's database and images (see "Back up and restore").
+
 It starts with sample content for a made-up neighborhood, from `content/`.
 
 ## Use your own content
 
-The pages are built from a content folder: `content.json`, plus the photo it names in
-an `images/` folder. Copy `content/` to start your own, then point the site at it with
+The site keeps its content in a database (a single file, in the Docker volume named
+`data`, with the images beside it). The first time the site starts, it fills the
+database from a content folder: `content.json`, plus the photo it names in an
+`images/` folder. Copy `content/` to start your own, then point the site at it with
 `CONTENT_DIR`:
 
 ```sh
 CONTENT_DIR=/path/to/my-content docker compose up -d --build
 ```
 
-The pages are built once, each time the site starts: after changing the content, run
-the same command again. Keep the content folder readable by other users (the default
-for files you create): the program that builds the pages runs as its own user.
+After that first start, the database is what counts: changing the content folder
+does nothing by itself. To replace the site's content with the folder's, import it,
+then build the pages again:
+
+```sh
+CONTENT_DIR=/path/to/my-content docker compose run --rm render import
+docker compose run --rm render
+```
+
+The import replaces all the content, or none of it if the folder has a problem. The
+database keeps the earlier content as history. To only check a content folder,
+without changing anything:
+
+```sh
+CONTENT_DIR=/path/to/my-content docker compose run --rm render check
+```
+
+To get the site's content back out as a content folder (a tar archive of
+`content.json` and `images/`):
+
+```sh
+docker compose run --rm -T render export > my-content.tar
+```
+
+Keep the content folder readable by other users (the default for files you create):
+the program that builds the pages runs as its own user.
 
 `content.json` holds these fields. Only `schemaVersion` and `siteName` are required:
 
@@ -98,6 +127,38 @@ For example, `content.json: events[2].start: must look like 2027-01-07T19:00`. L
 items are counted from 0, so `events[2]` is the third event. If the site was already
 running, it keeps serving its earlier pages; otherwise it doesn't start.
 
+## Back up and restore
+
+The site's content exists only in the `data` volume: the database and the images.
+Unlike the finished pages, it can't be rebuilt, so back it up, and keep the backups
+somewhere other than the computer the site runs on.
+
+To write a backup (a tar archive of the database and the images) while the site is
+running:
+
+```sh
+docker compose run --rm -T render backup > backup.tar
+```
+
+The backup is a consistent copy even if the content changes while it runs. Keep
+backups private: the database holds more than the site shows, including earlier
+versions of the content and items that were taken off the site.
+
+To replace the site's content with a backup's, then build the pages again:
+
+```sh
+docker compose run --rm -T render restore < backup.tar
+docker compose run --rm render
+```
+
+The restore checks the backup first (only the files a backup holds, an undamaged
+database with the tables this app creates, valid content) and changes nothing if any
+check fails. Nothing else may change the content while it runs. If it's interrupted,
+run it again with the same backup.
+
+`docker compose down -v` deletes the `data` volume, and with it the content. Plain
+`docker compose down` keeps it.
+
 ## Logs
 
 `docker compose logs` shows what the page builder reported (the site's name, or any
@@ -111,8 +172,8 @@ appear only in the access log. Docker keeps at most 3 log files of 10 MB each.
 
 ## Run the tests
 
-The tests check the renderer's Go code (formatting, common mistakes, unit tests and
-linters), the HTML, CSS and SVG files, the links within the site, the GitHub
+The tests check the page builder's Go code (formatting, common mistakes, unit tests
+and linters), the HTML, CSS and SVG files, the links within the site, the GitHub
 workflows (for mistakes and security problems), the Dockerfiles (best practices), the
 site's responses (status codes, security headers, caching and request limits), and
 accessibility (axe-core in a headless browser, in light and dark mode). They run in
@@ -121,7 +182,8 @@ containers with no internet access.
 The site-level tests run on two test sites, rendered by the tests themselves: one from
 the sample content in `content/`, and one from `tests/content-minimal/`, which has
 only the required content, to check that sections without content are left out
-cleanly.
+cleanly. Each test run starts both with an empty database, kept in memory, so they
+always show the content folders as they are now.
 
 The commands below set `COMPOSE_FILE`, which tells Docker Compose to use the site's
 file together with the test file. The parentheses keep that setting to these commands.
@@ -182,6 +244,15 @@ links that must use `https://`), and escapes text so that content can't add HTML
 scripts to the pages. Only it can write the finished pages; the web server reads
 them read-only.
 
+Only the program that builds the pages can read the database and its backups' working
+copies (the web server has no access to them). Content is passed to the database as
+data, never as part of a command, and is checked again each time it's read back. A
+backup is checked before it replaces anything.
+
+The Go libraries the program uses are pinned to exact versions with checksums
+(`app/go.mod` and `app/go.sum`); the build downloads them in one step, refuses any
+that don't match, and then compiles with no network access.
+
 The web server allows only GET and HEAD requests, hides its version, and sends
 security headers (including a Content Security Policy) on every response.
 
@@ -213,6 +284,16 @@ Other material, under its own terms:
   https://go.dev/LICENSE), on Google's distroless image (Apache-2.0, with
   Debian packages under their own licenses). Neither is part of this repository.
   If you publish a built image, include Go's copyright notice and license with it.
+- The compiled program also includes the database engine and the libraries it needs,
+  downloaded when the image is built and not part of this repository:
+  `modernc.org/sqlite` (BSD-3-Clause, https://pkg.go.dev/modernc.org/sqlite), which
+  contains SQLite (public domain) translated to Go; `modernc.org/libc` (which
+  includes parts of musl libc, MIT), `modernc.org/mathutil`, `modernc.org/memory`,
+  `golang.org/x/sys`, `github.com/google/uuid` and
+  `github.com/remyoudompheng/bigfft` (all BSD-3-Clause); and
+  `github.com/dustin/go-humanize` (MIT). If you publish a built image, include their
+  copyright notices and licenses with it; `modernc.org/sqlite` lists them all in its
+  `LICENSE-3RD-PARTY.md`.
 - The page builder is compiled, and its code tested, in the official Go image
   (Go is BSD-3-Clause, on Debian).
 - The test tools run from container images under their own licenses and aren't
