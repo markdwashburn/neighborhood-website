@@ -20,7 +20,8 @@ early development: anything may change between them.
   preview, publishing, taking items off the site, and a history of every version that
   earlier versions can be restored from.
 - Light formatting (Markdown) in the introduction and in news text: paragraphs, bold,
-  italic, lists, links and subheadings. Anything else is refused with a message.
+  italic, lists, links, subheadings and simple tables. Anything else is refused with
+  a message.
 - New commands: `import` and `export` (the content, as a content folder), `backup`
   and `restore` (the database and images), and `check`. README.md has the command
   lines. A restore needs the editor stopped first, and refuses to run otherwise.

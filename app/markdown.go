@@ -19,12 +19,18 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
-// markdown reads and writes plain CommonMark with the library's safe defaults:
-// no extensions, no raw HTML.
-var markdown = goldmark.New()
+// markdown reads and writes plain CommonMark with the library's safe defaults (no
+// raw HTML), plus one extension: tables. A column's alignment (":---:") is
+// ignored: the library would write it as a style on each cell, which the site's
+// Content Security Policy doesn't allow.
+var markdown = goldmark.New(goldmark.WithExtensions(
+	extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignNone)),
+))
 
 // What refused formatting is called in the message to the editor.
 var refusedMarkdown = map[ast.NodeKind]string{
@@ -44,11 +50,13 @@ var allowedMarkdown = map[ast.NodeKind]bool{
 	ast.KindDocument: true, ast.KindParagraph: true, ast.KindTextBlock: true,
 	ast.KindText: true, ast.KindString: true, ast.KindEmphasis: true,
 	ast.KindList: true, ast.KindListItem: true,
+	east.KindTable: true, east.KindTableHeader: true, east.KindTableRow: true, east.KindTableCell: true,
 }
 
 // parseMarkdown reads Markdown text and checks that it uses only the allowed
-// formatting: paragraphs, bold, italic, lists, links to https:// and mailto:
-// addresses, and subheadings written with "##". It reports every problem once.
+// formatting: paragraphs, bold, italic, lists, tables, links to https:// and
+// mailto: addresses, and subheadings written with "##". It reports every problem
+// once.
 func parseMarkdown(src []byte) (ast.Node, error) {
 	doc := markdown.Parser().Parse(text.NewReader(src))
 	var problems []string
@@ -77,6 +85,10 @@ func parseMarkdown(src []byte) (ast.Node, error) {
 			if n.AutoLinkType == ast.AutoLinkURL && !allowedLink(string(n.URL(src))) {
 				note("links must start with https:// or mailto:")
 			}
+		case *east.TableRow:
+			if rowDropsText(n, src) {
+				note(`a table row has more cells than the table's first row (write \| for a | inside a cell)`)
+			}
 		default:
 			if problem, refused := refusedMarkdown[n.Kind()]; refused {
 				note(problem)
@@ -96,6 +108,23 @@ func parseMarkdown(src []byte) (ast.Node, error) {
 		return nil, errors.New(strings.Join(problems, "; "))
 	}
 	return doc, nil
+}
+
+// rowDropsText reports whether a table row was typed with more cells than the
+// table has columns. The library keeps only as many cells as there are columns and
+// drops the rest without a word, so the check looks at the typed line: after the
+// last cell that was kept, there should be nothing but the closing "|".
+func rowDropsText(row *east.TableRow, src []byte) bool {
+	last := row.LastChild()
+	if last == nil || last.Lines().Len() == 0 {
+		return false // a row with fewer cells than columns: nothing was dropped
+	}
+	rest := src[last.Lines().At(0).Stop:]
+	if end := bytes.IndexByte(rest, '\n'); end >= 0 {
+		rest = rest[:end]
+	}
+	rest = bytes.TrimSpace(rest)
+	return len(rest) > 0 && !bytes.Equal(rest, []byte("|"))
 }
 
 // allowedLink reports whether a link in Markdown text may go there: a complete
@@ -128,6 +157,18 @@ func markdownHTML(src string, headingLevel int) (template.HTML, error) {
 	if err := markdown.Renderer().Render(&out, source, doc); err != nil {
 		return "", fmt.Errorf("markdown: %w", err)
 	}
-	// The library escaped the editor's text and wrote only the tags allowed above.
-	return template.HTML(out.String()), nil //nolint:gosec // see the line above
+	// The library escaped the editor's text and wrote only the tags allowed above,
+	// so "<table>" in its output is always a table's own tag, never typed text.
+	html := tableBox.Replace(out.String())
+	return template.HTML(html), nil //nolint:gosec // see the comment above
 }
+
+// tableBox puts each table in a box that scrolls sideways when the table is
+// wider than the screen, instead of stretching the page. The box can take the
+// keyboard's focus, so that it can be scrolled without a mouse, and has a name for
+// screen readers to announce when it does. Every table's box is a stop for the Tab
+// key, even when the table fits: knowing whether it fits would take a script.
+var tableBox = strings.NewReplacer(
+	"<table>", `<div class="table-scroll" role="group" aria-label="Table, scrolls sideways" tabindex="0"><table>`,
+	"</table>", "</table></div>",
+)
