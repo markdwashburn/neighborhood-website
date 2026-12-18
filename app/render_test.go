@@ -74,7 +74,7 @@ func TestRenderFull(t *testing.T) {
 	notFound := readOut(t, dir, "404.html")
 	mustContain(t, "404.html", notFound, "<title>Page not found · Maple Hill Neighborhood</title>",
 		"<h1>Page not found</h1>")
-	mustNotContain(t, "404.html", notFound, "aria-current")
+	mustNotContain(t, "404.html", notFound, "aria-current", "Photo: someone") // the credit goes with the photo
 }
 
 // TestRenderPhotoUppercase checks that a photo named the way phones name them, such as

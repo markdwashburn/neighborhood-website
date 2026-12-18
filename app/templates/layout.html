@@ -50,11 +50,11 @@
       <p>Social media:
         {{- range $i, $link := .}}{{if $i}} ·{{end}} <a href="{{$link.URL}}">{{$link.Name}}</a>{{end}}</p>
       {{- end}}
-      {{- with .Photo}}{{with .Credit}}
+      {{- if .IsHome}}{{with .Photo}}{{with .Credit}}
       <p class="credit">
         {{- if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}{{.Text}}{{end -}}
       </p>
-      {{- end}}{{end}}
+      {{- end}}{{end}}{{end}}
     </div>
   </footer>
 </body>

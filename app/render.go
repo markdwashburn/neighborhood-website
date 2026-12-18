@@ -103,7 +103,6 @@ func build(c *Content, now time.Time) (map[string][]byte, error) {
 	}
 
 	p := newPage(c, now)
-	p.Calendar = len(c.Events) > 0
 	pages := []struct {
 		file, template string
 		page           page
@@ -156,8 +155,7 @@ func (p page) errorPage(heading, message string) page {
 
 // execute fills the layout with one page's template.
 func execute(name string, p page) ([]byte, error) {
-	t, err := template.New("layout.html").Option("missingkey=error").
-		ParseFS(appFiles, "templates/layout.html", "templates/"+name)
+	t, err := template.New("layout.html").ParseFS(appFiles, "templates/layout.html", "templates/"+name)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +169,7 @@ func execute(name string, p page) ([]byte, error) {
 // newPage prepares what the templates show: upcoming events (soonest first),
 // recent news (newest first) and the social links that are set.
 func newPage(c *Content, now time.Time) page {
-	p := page{Content: c}
+	p := page{Content: c, Calendar: len(c.Events) > 0} // build writes calendar.ics then
 
 	events := slices.Clone(c.Events)
 	slices.SortStableFunc(events, func(a, b Event) int { return a.StartTime.Compare(b.StartTime) })
