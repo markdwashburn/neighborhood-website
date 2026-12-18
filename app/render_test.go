@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,6 +87,24 @@ func TestRenderPhotoUppercase(t *testing.T) {
 		t.Error("output is missing images/IMG_1.png")
 	}
 	mustContain(t, "index.html", readOut(t, dir, "index.html"), `src="/images/IMG_1.png"`)
+}
+
+// TestRenderLimits checks that the home page shows at most 10 upcoming events (the
+// soonest) and 10 news items (the newest), while the calendar feed has every event.
+func TestRenderLimits(t *testing.T) {
+	var events, news []string
+	for i := 1; i <= 12; i++ {
+		events = append(events, fmt.Sprintf(`{"title": "Event %02d", "start": "2027-01-%02dT10:00"}`, i, i))
+		news = append(news, fmt.Sprintf(`{"title": "News %02d", "date": "2026-11-%02d"}`, i, i))
+	}
+	dir := renderSite(t, `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+		"events": [`+strings.Join(events, ",")+`], "news": [`+strings.Join(news, ",")+`]}`, nil)
+	index := readOut(t, dir, "index.html")
+	mustContain(t, "index.html", index, "Event 01", "Event 10", "News 12", "News 03")
+	mustNotContain(t, "index.html", index, "Event 11", "Event 12", "News 01", "News 02")
+	if got := strings.Count(readOut(t, dir, "calendar.ics"), "BEGIN:VEVENT"); got != 12 {
+		t.Errorf("calendar.ics has %d events, want all 12", got)
+	}
 }
 
 // TestRenderMinimal checks that everything optional is left out cleanly.

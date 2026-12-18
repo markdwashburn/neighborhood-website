@@ -225,5 +225,21 @@ func FuzzParse(f *testing.F) {
 				t.Errorf("Parse(%q) accepted an event without a start time", data)
 			}
 		}
+
+		// Whatever is accepted must also build, and its calendar lines must follow
+		// RFC 5545: at most 75 octets, ending in CRLF, with no other line breaks.
+		files, err := build(c, renderNow)
+		if err != nil {
+			t.Fatalf("build() of accepted content %q: %v", data, err)
+		}
+		for _, line := range strings.SplitAfter(string(files["calendar.ics"]), "\r\n") {
+			if line == "" {
+				continue
+			}
+			body, ok := strings.CutSuffix(line, "\r\n")
+			if !ok || len(body) > 75 || strings.ContainsAny(body, "\r\n") {
+				t.Errorf("calendar.ics from %q has a bad line %q", data, line)
+			}
+		}
 	})
 }
