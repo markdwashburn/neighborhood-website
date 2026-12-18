@@ -1,0 +1,280 @@
+package main
+
+// The site's content: what content.json may contain, and the checks it must pass.
+// Everything here is treated as untrusted data (it comes from an instance repo),
+// even though trusted people write it.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg" // lets image.DecodeConfig read JPEG headers
+	_ "image/png"  // and PNG headers
+	"io"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// SchemaVersion is the content format this program reads. Change it only when an
+// existing content.json would no longer work, and say in CHANGELOG.md what to change.
+const SchemaVersion = 1
+
+// Limits on size, length and count.
+const (
+	maxContentBytes = 1 << 20 // content.json: 1 MiB
+	maxPhotoBytes   = 2 << 20 // a photo: 2 MiB
+	maxShortText    = 150     // names, titles, alt text (in characters)
+	maxLongText     = 2000    // paragraphs and summaries
+	maxURL          = 2000
+	maxItems        = 100 // events, news items, paragraphs
+)
+
+// Content is the whole of content.json. Only siteName is required; every other field
+// may be left out, and the page then leaves out what depends on it.
+type Content struct {
+	SchemaVersion    int      `json:"schemaVersion"`
+	SiteName         string   `json:"siteName"`
+	OrganizationName string   `json:"organizationName"`
+	Tagline          string   `json:"tagline"`
+	Description      string   `json:"description"`
+	Intro            []string `json:"intro"`
+	SiteURL          string   `json:"siteUrl"`
+	TimeZone         string   `json:"timeZone"`
+	Photo            *Photo   `json:"photo"`
+	Events           []Event  `json:"events"`
+	News             []News   `json:"news"`
+	Social           Social   `json:"social"`
+}
+
+// Photo is the page's one photo. Alt text is required whenever there's a photo.
+type Photo struct {
+	File    string  `json:"file"`
+	Alt     string  `json:"alt"`
+	Caption string  `json:"caption"`
+	Credit  *Credit `json:"credit"`
+
+	// Filled in by ReadFile.
+	Width  int    `json:"-"`
+	Height int    `json:"-"`
+	Data   []byte `json:"-"`
+}
+
+// Credit names who made the photo, with an optional link to its source.
+type Credit struct {
+	Text string `json:"text"`
+	URL  string `json:"url"`
+}
+
+// Event is one entry in the events list and the calendar feed.
+type Event struct {
+	Title    string `json:"title"`
+	Start    string `json:"start"` // local time, such as 2027-01-07T19:00
+	End      string `json:"end"`
+	Location string `json:"location"`
+
+	// Filled in by Check.
+	StartTime time.Time `json:"-"`
+	EndTime   time.Time `json:"-"` // zero when there's no end
+}
+
+// ends returns when an event is over: its end, or its start if it has no end.
+func (e Event) ends() time.Time {
+	if e.EndTime.IsZero() {
+		return e.StartTime
+	}
+	return e.EndTime
+}
+
+// News is one news item.
+type News struct {
+	Date    string `json:"date"` // such as 2026-12-10
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+
+	// Filled in by Check.
+	DateTime time.Time `json:"-"`
+}
+
+// Social holds links to the neighborhood's social media pages.
+type Social struct {
+	Facebook  string `json:"facebook"`
+	Instagram string `json:"instagram"`
+}
+
+// A photo file name: letters, digits, dots, dashes and underscores, ending in a
+// supported type. No folders, so it can only name a file in images/.
+var photoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.(jpg|jpeg|png)$`)
+
+// Load reads content.json and the photo from the content folder and checks them.
+func Load(dir *os.Root) (*Content, error) {
+	data, err := readLimited(dir, "content.json", maxContentBytes)
+	if err != nil {
+		return nil, fmt.Errorf("content.json: %w", err)
+	}
+	c, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if c.Photo != nil {
+		if err := c.Photo.ReadFile(dir); err != nil {
+			return nil, fmt.Errorf("content.json: photo.file: %w", err)
+		}
+	}
+	return c, nil
+}
+
+// Parse decodes content.json's text and runs Check. It rejects unknown fields and
+// anything after the JSON value. It doesn't read any files; Load does that.
+func Parse(data []byte) (*Content, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var c Content
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("content.json: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("content.json: extra data after the closing brace")
+	}
+	if err := c.Check(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// Check checks every field and reports all problems at once, each named by its
+// field. It also fills in the event and news times.
+func (c *Content) Check() error {
+	var k checker
+	if c.SchemaVersion != SchemaVersion {
+		k.fail("schemaVersion", fmt.Sprintf(
+			"is %d, but this version of the app reads %d; see CHANGELOG.md for what to change",
+			c.SchemaVersion, SchemaVersion))
+	}
+	k.text("siteName", c.SiteName, maxShortText, required)
+	k.text("organizationName", c.OrganizationName, maxShortText, optional)
+	k.text("tagline", c.Tagline, maxShortText, optional)
+	k.text("description", c.Description, maxLongText, optional)
+	k.count("intro", len(c.Intro))
+	for i, p := range c.Intro {
+		k.text(item("intro", i, ""), p, maxLongText, required)
+	}
+	k.link("siteUrl", c.SiteURL)
+	k.link("social.facebook", c.Social.Facebook)
+	k.link("social.instagram", c.Social.Instagram)
+	zone := k.timeZone("timeZone", c.TimeZone)
+	if c.Photo != nil {
+		c.Photo.check(&k)
+	}
+	c.checkEvents(&k, zone)
+	c.checkNews(&k)
+	return k.err()
+}
+
+func (p *Photo) check(k *checker) {
+	if !photoName.MatchString(p.File) {
+		k.fail("photo.file", "must be a plain file name in images/ ending in .jpg, .jpeg or .png")
+	}
+	k.text("photo.alt", p.Alt, maxShortText, required) // screen readers need it
+	k.text("photo.caption", p.Caption, maxLongText, optional)
+	if p.Credit != nil {
+		k.text("photo.credit.text", p.Credit.Text, maxShortText, required)
+		k.link("photo.credit.url", p.Credit.URL)
+	}
+}
+
+// checkEvents checks the events and reads their times in zone, the site's time zone.
+func (c *Content) checkEvents(k *checker, zone *time.Location) {
+	if len(c.Events) == 0 {
+		return
+	}
+	if c.TimeZone == "" {
+		k.fail("timeZone", "required when there are events")
+	}
+	if c.SiteURL == "" {
+		k.fail("siteUrl", "required when there are events (it makes each calendar entry's ID unique)")
+	}
+	k.count("events", len(c.Events))
+	for i := range c.Events {
+		e := &c.Events[i]
+		k.text(item("events", i, "title"), e.Title, maxShortText, required)
+		k.text(item("events", i, "location"), e.Location, maxShortText, optional)
+		if zone == nil {
+			continue // times can't be read without a valid time zone
+		}
+		e.StartTime = k.localTime(item("events", i, "start"), e.Start, zone, required)
+		e.EndTime = k.localTime(item("events", i, "end"), e.End, zone, optional)
+		if !e.StartTime.IsZero() && !e.EndTime.IsZero() && !e.EndTime.After(e.StartTime) {
+			k.fail(item("events", i, "end"), "must be after start")
+		}
+	}
+}
+
+func (c *Content) checkNews(k *checker) {
+	k.count("news", len(c.News))
+	for i := range c.News {
+		n := &c.News[i]
+		k.text(item("news", i, "title"), n.Title, maxShortText, required)
+		k.text(item("news", i, "summary"), n.Summary, maxLongText, optional)
+		n.DateTime = k.date(item("news", i, "date"), n.Date)
+	}
+}
+
+// ReadFile reads the photo from images/ and checks it: within the size limit, and
+// really the JPEG or PNG its name says. It records the photo's size in pixels,
+// which the page needs so the layout doesn't jump while the photo loads.
+func (p *Photo) ReadFile(dir *os.Root) error {
+	name := path.Join("images", p.File)
+	data, err := readLimited(dir, name, maxPhotoBytes)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("%s: not a readable JPEG or PNG image", name)
+	}
+	ext := strings.TrimPrefix(path.Ext(p.File), ".")
+	want := ext
+	if ext == "jpg" {
+		want = "jpeg" // .jpg and .jpeg are both JPEG
+	}
+	if format != want {
+		return fmt.Errorf("%s: the file is a %s image, but its name ends in .%s", name, format, ext)
+	}
+	p.Width, p.Height, p.Data = cfg.Width, cfg.Height, data
+	return nil
+}
+
+// readLimited reads a regular file in dir, refusing files larger than limit bytes.
+// It reads at most limit+1 bytes, so a file that grows while it's read can't use up
+// memory.
+func readLimited(dir *os.Root, name string, limit int64) ([]byte, error) {
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, errors.New("not found")
+	}
+	defer func() { _ = f.Close() }() // read-only: closing can't lose data
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("larger than %d bytes", limit)
+	}
+	return data, nil
+}
+
+// item names one field of a list item, such as events[2].start, for error messages.
+func item(list string, i int, field string) string {
+	if field == "" {
+		return fmt.Sprintf("%s[%d]", list, i)
+	}
+	return fmt.Sprintf("%s[%d].%s", list, i, field)
+}

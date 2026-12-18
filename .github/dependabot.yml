@@ -4,8 +4,8 @@
 # reaches us. Security updates don't wait: the cooldown applies only to version updates.
 version: 2
 updates:
-  - package-ecosystem: docker          # FROM lines in the two Dockerfiles
-    directories: ["/", "/tests/a11y"]
+  - package-ecosystem: docker          # FROM lines in the three Dockerfiles
+    directories: ["/", "/app", "/tests/a11y"]
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
   - package-ecosystem: docker-compose  # test images in tests/compose.yaml

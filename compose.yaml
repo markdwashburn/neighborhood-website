@@ -1,22 +1,61 @@
+# Runs the site: "render" builds the pages from the content folder, then "web"
+# serves them. Start with: docker compose up -d --build
+
+# Safety settings shared by both containers (merged in with "<<: *hardened").
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 100
+  # Keep at most 3 log files of 10 MB each (Docker keeps everything by default).
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
+  # Runs once: checks the content and writes the finished site into the "public"
+  # volume, then exits. If the content has a problem, it prints what's wrong, exits
+  # with an error and leaves the previous site in place, and "web" doesn't start.
+  render:
+    <<: *hardened
+    build: app
+    image: neighborhood-website-render
+    # The content folder; another one can be used with CONTENT_DIR=/path/to/content.
+    volumes:
+      - ${CONTENT_DIR:-./content}:/content:ro
+      - public:/out
+    network_mode: none
+    mem_limit: 128m
+    restart: "no"
+
   web:
+    <<: *hardened
     build: .
     image: neighborhood-website
+    # Read-only, and "nocopy": Docker would otherwise copy nginx's sample pages from
+    # the image into the empty volume, owned by root, where the renderer can't remove
+    # them.
+    volumes:
+      - type: volume
+        source: public
+        target: /usr/share/nginx/html
+        read_only: true
+        volume:
+          nocopy: true
     ports:
       - "127.0.0.1:8080:8080"
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    depends_on:
+      render:
+        condition: service_completed_successfully
     mem_limit: 128m
-    pids_limit: 100
     restart: unless-stopped
-    # Keep at most 3 log files of 10 MB each (Docker keeps everything by default).
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+
+volumes:
+  # The finished site. Only "render" can write to it; "web" reads it.
+  public:

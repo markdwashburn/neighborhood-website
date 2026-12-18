@@ -5,14 +5,25 @@
 # A separate project: tests run their own copy of the site and never touch a running one.
 name: neighborhood-website-test
 
-# Safety settings shared by every test container (merged in with "<<: *hardened").
-x-hardened: &hardened
-  user: "65534:65534"
+# Safety settings shared by every container here (merged in with "<<:").
+x-locked-down: &locked-down
   read_only: true
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   pids_limit: 100
+
+# The same, run as an unprivileged user: for the test tools.
+x-hardened: &hardened
+  <<: *locked-down
+  user: "65534:65534"
+
+# Waits until both sample sites are rendered.
+x-rendered: &rendered
+  render:
+    condition: service_completed_successfully
+  render-minimal:
+    condition: service_completed_successfully
 
 services:
   # The test copy of the site: no published port, only on the internal test network.
@@ -20,24 +31,107 @@ services:
     ports: !reset []
     networks: [tests]
 
-  # Checks that every HTML file in site/ is valid. No network access.
+  # A second test site, rendered from tests/content-minimal (only the required
+  # content), to check that the optional sections are left out cleanly. Same images
+  # and settings as the main site; already built with it, so nothing is built twice.
+  render-minimal:
+    <<: *locked-down
+    build: app
+    image: neighborhood-website-render
+    volumes:
+      - ./tests/content-minimal:/content:ro
+      - public-minimal:/out
+    network_mode: none
+    mem_limit: 128m
+
+  web-minimal:
+    <<: *locked-down
+    build: .
+    image: neighborhood-website
+    volumes:
+      - type: volume
+        source: public-minimal
+        target: /usr/share/nginx/html
+        read_only: true
+        volume:
+          nocopy: true
+    networks: [tests]
+    depends_on:
+      render-minimal:
+        condition: service_completed_successfully
+    mem_limit: 128m
+
+  # Checks the Go code: formatting (gofmt), common mistakes (go vet) and the unit
+  # tests (go test, including the fuzz test's saved inputs). Runs in the renderer's
+  # build stage (app/Dockerfile), so it uses the same Go as the real build. No network.
+  go:
+    <<: *hardened
+    build:
+      context: app
+      target: build
+    image: neighborhood-website-go
+    environment:
+      HOME: /tmp
+      GOCACHE: /tmp/go-cache
+      GOTOOLCHAIN: local
+    command:
+      - sh
+      - -ec
+      - |
+        go telemetry off
+        if [ -n "$$(gofmt -l .)" ]; then gofmt -d .; exit 1; fi
+        go vet ./...
+        go test ./...
+    # go test builds test programs in /tmp and runs them there.
+    tmpfs: ["/tmp:exec"]
+    network_mode: none
+    mem_limit: 1g
+    pids_limit: 256
+
+  # Checks the Go code with golangci-lint's standard set of linters. No network.
+  go-lint:
+    <<: *hardened
+    image: golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481
+    command: [golangci-lint, run, ./...]
+    working_dir: /src
+    environment:
+      HOME: /tmp
+      GOCACHE: /tmp/go-cache
+      GOLANGCI_LINT_CACHE: /tmp/lint-cache
+      GOTOOLCHAIN: local
+    volumes: [./app:/src:ro]
+    network_mode: none
+    mem_limit: 1g
+    pids_limit: 256
+
+  # Checks that every HTML file of both test sites is valid. No network access.
   html:
     <<: *hardened
     image: ghcr.io/validator/validator:latest@sha256:337fe2ca0a192bc888ab8c06da6780c70b8cc0fa759d8c41e8601b7de67e3cdb
-    command: vnu --skip-non-html --also-check-css --also-check-svg /site
-    volumes: [./site:/site:ro]
+    command: vnu --skip-non-html --also-check-css --also-check-svg /site /site-minimal
+    volumes:
+      - public:/site:ro
+      - public-minimal:/site-minimal:ro
+    depends_on: *rendered
     network_mode: none
     mem_limit: 512m
 
-  # Checks that every link in site/ points to a file or #anchor that exists.
-  # Links to other sites are skipped: no network access.
-  links:
+  # Checks that every link in the site points to a file or #anchor that exists.
+  # Links to other sites are skipped: no network access. --index-files: a link to a
+  # folder (such as /#events) means its index.html, as nginx serves it.
+  links: &links
     <<: *hardened
     image: lycheeverse/lychee:0.24.2-alpine@sha256:2255c0b916cc8fc4193f59a4549358a6bae0f7d4ea16b5e1dd4c3b2733c35504
-    command: --offline --no-progress --include-fragments --root-dir /site "/site/**/*.html"
-    volumes: [./site:/site:ro]
+    command: --offline --no-progress --include-fragments --index-files index.html --root-dir /site "/site/**/*.html"
+    volumes: [public:/site:ro]
+    depends_on: *rendered
     network_mode: none
     mem_limit: 128m
+
+  # The same for the minimal test site (lychee takes one site folder at a time).
+  links-minimal:
+    <<: *links
+    volumes: [public-minimal:/site:ro]
 
   # Checks the GitHub workflows for mistakes, including their shell scripts
   # (actionlint, with ShellCheck). No network access. Each workflow file is listed:
@@ -61,44 +155,57 @@ services:
     network_mode: none
     mem_limit: 128m
 
-  # Checks both Dockerfiles for best practices (Hadolint). No network access.
+  # Checks the Dockerfiles for best practices (Hadolint). No network access.
   dockerfiles:
     <<: *hardened
     image: hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d
-    command: [hadolint, /repo/Dockerfile, /repo/tests/a11y/Dockerfile]
+    command: [hadolint, /repo/Dockerfile, /repo/app/Dockerfile, /repo/tests/a11y/Dockerfile]
     volumes:
       - ./Dockerfile:/repo/Dockerfile:ro
+      - ./app/Dockerfile:/repo/app/Dockerfile:ro
       - ./tests/a11y/Dockerfile:/repo/tests/a11y/Dockerfile:ro
     network_mode: none
     mem_limit: 128m
 
-  # Sends requests to the site and checks the responses (tests/*.hurl).
-  # Reaches only the site: the tests network has no route to the internet.
+  # Sends requests to both test sites and checks the responses (tests/*.hurl).
+  # Reaches only the sites: the tests network has no route to the internet.
   http:
     <<: *hardened
     image: ghcr.io/orange-opensource/hurl:8.1.0@sha256:f8aed33658ba793ed53c5a5b2e57cadd9ec9322c8b56c550652c1f4cbaa241c5
-    command: --test --variable base=http://web:8080 --glob "/tests/*.hurl"
+    command: --test --variable base=http://web:8080 --variable minimal=http://web-minimal:8080 --glob "/tests/*.hurl"
     volumes: [./tests:/tests:ro]
     networks: [tests]
-    depends_on: [web]
+    depends_on: [web, web-minimal]
     mem_limit: 64m
 
-  # Checks every page in site/ for accessibility problems (tests/a11y/check.mjs).
+  # Checks every page of the site for accessibility problems (tests/a11y/check.mjs).
   # Built from tests/a11y; runs on the tests network with no route to the internet.
-  a11y:
+  a11y: &a11y
     <<: *hardened
     build: tests/a11y
     image: neighborhood-website-a11y
     environment:
       BASE_URL: http://web:8080
       HOME: /tmp
-    volumes: [./site:/site:ro]
+    volumes: [public:/site:ro]
     networks: [tests]
     depends_on: [web]
     mem_limit: 512m
     # Chromium's threads count toward this limit: it peaked at 105 (2026-12-17), so 100
     # made it crash now and then.
     pids_limit: 256
+
+  # The same for the minimal test site.
+  a11y-minimal:
+    <<: *a11y
+    environment:
+      BASE_URL: http://web-minimal:8080
+      HOME: /tmp
+    volumes: [public-minimal:/site:ro]
+    depends_on: [web-minimal]
+
+volumes:
+  public-minimal:
 
 networks:
   tests:
