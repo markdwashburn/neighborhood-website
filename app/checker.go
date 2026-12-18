@@ -4,7 +4,6 @@ package main
 // so all of them can be reported at once and fixed in one pass.
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -19,18 +18,75 @@ const (
 	optional = false
 )
 
+// problem is one thing wrong with the content: which field, and what's wrong.
+type problem struct {
+	Field string // such as "siteName", or "events[2].start" in a whole content file
+	Text  string
+}
+
 type checker struct {
-	errs []error
+	// where is written before each field's name: "events[2]." inside a content
+	// file's third event, and nothing for the site's own fields or for one item
+	// checked on its own (a form in the editor).
+	where    string
+	problems []problem
 }
 
 // fail records a problem with a field.
-func (k *checker) fail(field, problem string) {
-	k.errs = append(k.errs, fmt.Errorf("content.json: %s: %s", field, problem))
+func (k *checker) fail(field, text string) {
+	k.problems = append(k.problems, problem{k.where + field, text})
+}
+
+// contentError is a set of problems with the content itself (a missing title,
+// say), as opposed to a fault on our side: whoever wrote the content can fix it.
+type contentError struct{ problems []problem }
+
+// Error lists the problems the way a person fixing content.json needs them, one
+// to a line.
+func (e *contentError) Error() string {
+	lines := make([]string, len(e.problems))
+	for i, p := range e.problems {
+		lines[i] = "content.json: " + p.Field + ": " + p.Text
+	}
+	return strings.Join(lines, "\n")
+}
+
+// markdown checks a longer text that may use the allowed Markdown formatting
+// (markdown.go): valid characters, no control characters other than line breaks,
+// at most limit characters.
+func (k *checker) markdown(field, value string, limit int) {
+	switch {
+	case value == "":
+	case !utf8.ValidString(value) || strings.ContainsRune(value, utf8.RuneError):
+		k.fail(field, "contains invalid characters")
+	case utf8.RuneCountInString(value) > limit:
+		k.fail(field, fmt.Sprintf("longer than %d characters", limit))
+	case strings.IndexFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) >= 0:
+		k.fail(field, "contains a control character (such as a tab)")
+	case strings.TrimSpace(value) != value:
+		k.fail(field, "starts or ends with spaces or empty lines")
+	default:
+		if _, err := parseMarkdown([]byte(value)); err != nil {
+			k.fail(field, err.Error())
+		}
+	}
+}
+
+// summary lists the problems in one line, for a message in the editor.
+func (e *contentError) summary() string {
+	parts := make([]string, len(e.problems))
+	for i, p := range e.problems {
+		parts[i] = p.Field + ": " + p.Text
+	}
+	return strings.Join(parts, "; ")
 }
 
 // err returns all the problems found, or nil if there were none.
 func (k *checker) err() error {
-	return errors.Join(k.errs...)
+	if len(k.problems) == 0 {
+		return nil
+	}
+	return &contentError{k.problems}
 }
 
 // text checks a piece of plain text: valid characters, no control characters
@@ -58,9 +114,9 @@ func (k *checker) link(field, value string) {
 	if value == "" {
 		return
 	}
-	before := len(k.errs)
+	before := len(k.problems)
 	k.text(field, value, maxURL, optional)
-	if len(k.errs) > before {
+	if len(k.problems) > before {
 		return
 	}
 	u, err := url.Parse(value)

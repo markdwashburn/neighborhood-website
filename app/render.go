@@ -13,6 +13,8 @@ import (
 	"os"
 	"path"
 	"slices"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -31,6 +33,7 @@ const (
 // page is everything a template can use. Templates read it; they never change it.
 type page struct {
 	*Content
+	IntroHTML   template.HTML // the introduction, from its Markdown
 	Title       string
 	IsHome      bool
 	Upcoming    []eventView
@@ -54,9 +57,9 @@ type eventView struct {
 
 type newsView struct {
 	Title    string
-	Summary  string
-	DateTime string // such as 2026-12-10
-	Display  string // such as December 10, 2026
+	Summary  template.HTML // from its Markdown
+	DateTime string        // such as 2026-12-10
+	Display  string        // such as December 10, 2026
 }
 
 type socialLink struct {
@@ -73,21 +76,86 @@ func Render(c *Content, out *os.Root, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if err := clearDir(out); err != nil {
-		return err
-	}
+	return writeFiles(out, files)
+}
+
+// writeFiles makes files (by their path in the folder) the whole contents of out.
+// The site is being served from out meanwhile, so each file is written under
+// another name and then moved into place in one step: a visitor gets the old file
+// or the new one, never half of one. What an earlier build left behind is removed
+// last.
+func writeFiles(out *os.Root, files map[string][]byte) error {
+	dirs := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if dir := path.Dir(name); dir != "." {
-			if err := out.MkdirAll(dir, 0o755); err != nil {
-				return fmt.Errorf("output: %w", err)
-			}
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			dirs[dir] = true
 		}
-		if err := out.WriteFile(name, files[name], 0o644); err != nil {
+		if err := out.MkdirAll(path.Dir(name), 0o755); err != nil {
+			return fmt.Errorf("output: %w", err)
+		}
+		if err := out.WriteFile(name+newSuffix, files[name], 0o644); err != nil {
+			return fmt.Errorf("output: %w", err)
+		}
+		if err := out.Rename(name+newSuffix, name); err != nil {
+			return fmt.Errorf("output: %w", err)
+		}
+	}
+
+	var stale []string
+	err := fs.WalkDir(out.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		switch _, wanted := files[name]; {
+		case err != nil:
+			return err
+		case name == "." || wanted || dirs[name]:
+			return nil
+		case entry.IsDir():
+			stale = append(stale, name)
+			return fs.SkipDir
+		}
+		stale = append(stale, name)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("output: %w", err)
+	}
+	for _, name := range stale {
+		if err := out.RemoveAll(name); err != nil {
 			return fmt.Errorf("output: %w", err)
 		}
 	}
 	return nil
 }
+
+// newSuffix ends the name a file is written under before it's moved into place.
+const newSuffix = ".new"
+
+// lockOutput waits until no other process (or request) is writing the site, and
+// keeps the others out until the returned function is called. The operating
+// system holds the lock on the folder itself; nothing is written. Whoever changes
+// the site takes it before reading the content, so the pages written last are
+// always built from the newest content.
+func lockOutput(out *os.Root) (func(), error) {
+	// Requests in this program wait here, not in the operating system's lock
+	// below: each wait there holds a thread, and the container allows few.
+	outputTurn.Lock()
+	dir, err := out.Open(".")
+	if err != nil {
+		outputTurn.Unlock()
+		return nil, fmt.Errorf("output: %w", err)
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil { //nolint:gosec // a file descriptor fits an int
+		_ = dir.Close()
+		outputTurn.Unlock()
+		return nil, fmt.Errorf("output: %w", err)
+	}
+	return func() {
+		_ = dir.Close() // closing the folder releases the lock
+		outputTurn.Unlock()
+	}, nil
+}
+
+// outputTurn is this program's own queue for lockOutput.
+var outputTurn sync.Mutex
 
 // build returns every output file, by its path in the output folder.
 func build(c *Content, now time.Time) (map[string][]byte, error) {
@@ -96,13 +164,16 @@ func build(c *Content, now time.Time) (map[string][]byte, error) {
 		return nil, err
 	}
 	if c.Photo != nil {
-		files[path.Join("images", c.Photo.File)] = c.Photo.Data // Load read and checked it
+		files[path.Join(imagesDir, c.Photo.File)] = c.Photo.Data // Photo.ReadFile read and checked it
 	}
 	if len(c.Events) > 0 {
 		files["calendar.ics"] = calendar(c, now)
 	}
 
-	p := newPage(c, now)
+	p, err := newPage(c, now)
+	if err != nil {
+		return nil, err
+	}
 	pages := []struct {
 		file, template string
 		page           page
@@ -166,10 +237,25 @@ func execute(name string, p page) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// longDate is how a full date is written out, such as December 10, 2026.
+const longDate = "January 2, 2006"
+
+// introHTML formats the site's introduction. It sits under the page's <h1>, so
+// its subheadings are <h2>. The editor's preview uses it too.
+func introHTML(text string) (template.HTML, error) { return markdownHTML(text, 2) }
+
+// newsHTML formats a news item's text. The item's title is an <h3>, so
+// subheadings in its text are <h4>.
+func newsHTML(text string) (template.HTML, error) { return markdownHTML(text, 4) }
+
 // newPage prepares what the templates show: upcoming events (soonest first),
 // recent news (newest first) and the social links that are set.
-func newPage(c *Content, now time.Time) page {
+func newPage(c *Content, now time.Time) (page, error) {
 	p := page{Content: c, Calendar: len(c.Events) > 0} // build writes calendar.ics then
+	var err error
+	if p.IntroHTML, err = introHTML(c.Intro); err != nil {
+		return page{}, fmt.Errorf("intro: %w", err)
+	}
 
 	events := slices.Clone(c.Events)
 	slices.SortStableFunc(events, func(a, b Event) int { return a.StartTime.Compare(b.StartTime) })
@@ -197,11 +283,15 @@ func newPage(c *Content, now time.Time) page {
 	news := slices.Clone(c.News)
 	slices.SortStableFunc(news, func(a, b News) int { return b.DateTime.Compare(a.DateTime) })
 	for _, n := range news[:min(len(news), maxNews)] {
+		summary, err := newsHTML(n.Summary)
+		if err != nil {
+			return page{}, fmt.Errorf("news %q: %w", n.Title, err)
+		}
 		p.RecentNews = append(p.RecentNews, newsView{
 			Title:    n.Title,
-			Summary:  n.Summary,
+			Summary:  summary,
 			DateTime: n.Date,
-			Display:  n.DateTime.Format("January 2, 2006"),
+			Display:  n.DateTime.Format(longDate),
 		})
 	}
 
@@ -210,7 +300,7 @@ func newPage(c *Content, now time.Time) page {
 			p.SocialLinks = append(p.SocialLinks, l)
 		}
 	}
-	return p
+	return p, nil
 }
 
 // eventMeta describes when and where an event is, such as
@@ -250,19 +340,4 @@ func clock(t time.Time, ampm bool) string {
 		layout += " PM"
 	}
 	return t.Format(layout)
-}
-
-// clearDir empties the output folder, so files from an earlier run don't linger.
-// It works through os.Root, so it can't delete anything outside the folder.
-func clearDir(out *os.Root) error {
-	entries, err := fs.ReadDir(out.FS(), ".")
-	if err != nil {
-		return fmt.Errorf("output: %w", err)
-	}
-	for _, e := range entries {
-		if err := out.RemoveAll(e.Name()); err != nil {
-			return fmt.Errorf("output: %w", err)
-		}
-	}
-	return nil
 }

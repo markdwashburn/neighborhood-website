@@ -1,5 +1,11 @@
 {{define "main" -}}
     <p>{{.Message}}</p>
+    {{- range .Fields}}
+    <p>
+      <label for="t-{{.Name}}">{{.Label}}</label>
+      <textarea id="t-{{.Name}}" rows="{{if .Markdown}}12{{else}}2{{end}}" readonly>{{.Value}}</textarea>
+    </p>
+    {{- end}}
     {{- if .User}}
     <p><a href="/">Go to the editor's start page</a></p>
     {{- else}}

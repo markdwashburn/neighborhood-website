@@ -1,12 +1,10 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "siteName": "Maple Hill Neighborhood",
   "organizationName": "Maple Hill Neighborhood Association",
   "tagline": "Good neighbors, one block at a time",
   "description": "Placeholder site for a neighborhood association: events, news and how to get involved.",
-  "intro": [
-    "Placeholder introduction: a few sentences about the neighborhood, its history, and what the association does."
-  ],
+  "intro": "Placeholder introduction: a few sentences about the neighborhood, its history, and what the association does.\n\nLonger texts can use **bold**, *italic*, lists and [links](https://example.org).",
   "siteUrl": "https://example.org",
   "timeZone": "America/New_York",
   "photo": {

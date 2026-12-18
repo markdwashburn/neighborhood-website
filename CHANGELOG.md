@@ -13,25 +13,39 @@ early development: anything may change between them.
   each item's earlier versions kept as history. This prepares for editing the content
   in the browser.
 - An editor at its own address (`edit.` in front of the site's name), where people
-  sign in with a password and an authenticator app. It has no editing yet. Admins are
-  added with the new `create-admin` command, which prints a one-time sign-up link.
+  sign in with a password and an authenticator app. Admins are added with the new
+  `create-admin` command, which prints a one-time sign-up link. Sessions end after
+  2 hours without use, and 8 hours after signing in.
+- Editing in the editor: the site's general text, events and news, with drafts, a
+  preview, publishing, taking items off the site, and a history of every version that
+  earlier versions can be restored from.
+- Light formatting (Markdown) in the introduction and in news text: paragraphs, bold,
+  italic, lists, links and subheadings. Anything else is refused with a message.
 - New commands: `import` and `export` (the content, as a content folder), `backup`
   and `restore` (the database and images), and `check`. README.md has the command
-  lines.
+  lines. A restore needs the editor stopped first, and refuses to run otherwise.
 
 ### Changed
 
+- The content format is now version 2: in `content.json`, set `schemaVersion` to `2`
+  and write `intro` as one text (an empty line between paragraphs) instead of a list.
+  Content already in a site's database is converted when the site starts.
+  The introduction and news text are now read as formatted text, so text that was
+  fine before can be refused (HTML tags, lines starting with `>` or `#`, backticks)
+  or look different (`*word*` becomes italic). If the site doesn't start after the
+  upgrade, `docker compose logs app` names the text: fix it in the content folder
+  and run `import`.
+- Text limits: the introduction and each news text may now have up to 10,000
+  characters.
 - The content folder is read only the first time the site starts. After that, a
   changed content folder takes effect only when you run `import`.
 - `docker compose down -v` now deletes the site's content, not only the built pages.
-- Checking a content folder is now `render check` in place of the `-check` flag.
+- Checking a content folder is now the `check` command in place of the `-check` flag.
 - Building the page builder's image downloads Go libraries (checked against
   `app/go.sum`); it used to need no downloads beyond the base images.
 - The `render` service is now `app` and stays running, as the editor. Commands are
   given to `app` (`docker compose run --rm app backup`), and building the pages again
   is `docker compose run --rm app render`.
-- Restoring a backup now needs the editor stopped first, and refuses to run otherwise;
-  README.md has the steps.
 - A new `keys` volume holds the editor's encryption key. `docker compose down -v`
   deletes it too.
 - The license is now the PolyForm Noncommercial License 1.0.0: commercial use isn't

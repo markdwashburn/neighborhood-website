@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/pquerna/otp v1.5.0
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.60.0
 	modernc.org/sqlite v1.64.0
 )

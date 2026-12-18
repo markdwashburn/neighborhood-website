@@ -23,16 +23,17 @@ import (
 
 // SchemaVersion is the content format this program reads. Change it only when an
 // existing content.json would no longer work, and say in CHANGELOG.md what to change.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Limits on size, length and count.
 const (
 	maxContentBytes = 1 << 20 // content.json: 1 MiB
 	maxPhotoBytes   = 2 << 20 // a photo: 2 MiB
 	maxShortText    = 150     // names, titles, alt text (in characters)
-	maxLongText     = 2000    // paragraphs and summaries
+	maxLongText     = 2000    // descriptions and captions
+	maxMarkdown     = 10000   // texts with formatting: the introduction, a news item's text
 	maxURL          = 2000
-	maxItems        = 100 // events, news items, paragraphs
+	maxItems        = 100 // events, news items
 )
 
 // Content is the whole of content.json. Only schemaVersion and siteName are required;
@@ -47,15 +48,15 @@ type Content struct {
 // Site is the site's general text and settings: everything that isn't an event or a
 // news item. The database keeps it as one item.
 type Site struct {
-	SiteName         string   `json:"siteName"`
-	OrganizationName string   `json:"organizationName,omitempty"`
-	Tagline          string   `json:"tagline,omitempty"`
-	Description      string   `json:"description,omitempty"`
-	Intro            []string `json:"intro,omitempty"`
-	SiteURL          string   `json:"siteUrl,omitempty"`
-	TimeZone         string   `json:"timeZone,omitempty"`
-	Photo            *Photo   `json:"photo,omitempty"`
-	Social           Social   `json:"social,omitzero"`
+	SiteName         string `json:"siteName"`
+	OrganizationName string `json:"organizationName,omitempty"`
+	Tagline          string `json:"tagline,omitempty"`
+	Description      string `json:"description,omitempty"`
+	Intro            string `json:"intro,omitempty"` // Markdown
+	SiteURL          string `json:"siteUrl,omitempty"`
+	TimeZone         string `json:"timeZone,omitempty"`
+	Photo            *Photo `json:"photo,omitempty"`
+	Social           Social `json:"social,omitzero"`
 }
 
 // Photo is the page's one photo. Alt text is required whenever there's a photo.
@@ -101,7 +102,7 @@ func (e Event) ends() time.Time {
 type News struct {
 	Date    string `json:"date,omitempty"` // such as 2026-12-10
 	Title   string `json:"title,omitempty"`
-	Summary string `json:"summary,omitempty"`
+	Summary string `json:"summary,omitempty"` // Markdown
 
 	// Filled in by Check.
 	DateTime time.Time `json:"-"`
@@ -163,24 +164,29 @@ func (c *Content) Check() error {
 			"is %d, but this version of the app reads %d; see CHANGELOG.md for what to change",
 			c.SchemaVersion, SchemaVersion))
 	}
-	k.text("siteName", c.SiteName, maxShortText, required)
-	k.text("organizationName", c.OrganizationName, maxShortText, optional)
-	k.text("tagline", c.Tagline, maxShortText, optional)
-	k.text("description", c.Description, maxLongText, optional)
-	k.count("intro", len(c.Intro))
-	for i, p := range c.Intro {
-		k.text(item("intro", i, ""), p, maxLongText, required)
-	}
-	k.link("siteUrl", c.SiteURL)
-	k.link("social.facebook", c.Social.Facebook)
-	k.link("social.instagram", c.Social.Instagram)
-	zone := k.timeZone("timeZone", c.TimeZone)
-	if c.Photo != nil {
-		c.Photo.check(&k)
-	}
+	site := &c.Site
+	zone := site.check(&k)
 	c.checkEvents(&k, zone)
 	c.checkNews(&k)
 	return k.err()
+}
+
+// check checks the site's general text and settings. It returns the site's time
+// zone, or nil if it's missing or wrong.
+func (s *Site) check(k *checker) *time.Location {
+	k.text("siteName", s.SiteName, maxShortText, required)
+	k.text("organizationName", s.OrganizationName, maxShortText, optional)
+	k.text("tagline", s.Tagline, maxShortText, optional)
+	k.text("description", s.Description, maxLongText, optional)
+	k.markdown("intro", s.Intro, maxMarkdown)
+	k.link("siteUrl", s.SiteURL)
+	k.link("social.facebook", s.Social.Facebook)
+	k.link("social.instagram", s.Social.Instagram)
+	zone := k.timeZone("timeZone", s.TimeZone)
+	if s.Photo != nil {
+		s.Photo.check(k)
+	}
+	return zone
 }
 
 func (p *Photo) check(k *checker) {
@@ -193,6 +199,28 @@ func (p *Photo) check(k *checker) {
 		k.text("photo.credit.text", p.Credit.Text, maxShortText, required)
 		k.link("photo.credit.url", p.Credit.URL)
 	}
+}
+
+// check checks one event and reads its times in zone, the site's time zone
+// (nil when the site has none: the times then can't be read).
+func (e *Event) check(k *checker, zone *time.Location) {
+	k.text("title", e.Title, maxShortText, required)
+	k.text("location", e.Location, maxShortText, optional)
+	if zone == nil {
+		return
+	}
+	e.StartTime = k.localTime("start", e.Start, zone, required)
+	e.EndTime = k.localTime("end", e.End, zone, optional)
+	if !e.StartTime.IsZero() && !e.EndTime.IsZero() && !e.EndTime.After(e.StartTime) {
+		k.fail("end", "must be after start")
+	}
+}
+
+// check checks one news item and reads its date.
+func (n *News) check(k *checker) {
+	k.text("title", n.Title, maxShortText, required)
+	k.markdown("summary", n.Summary, maxMarkdown)
+	n.DateTime = k.date("date", n.Date)
 }
 
 // checkEvents checks the events and reads their times in zone, the site's time zone.
@@ -208,24 +236,18 @@ func (c *Content) checkEvents(k *checker, zone *time.Location) {
 	}
 	k.count("events", len(c.Events))
 	seen := map[string]int{} // each event's calendar ID, and where it first appeared
+	all := k.where
 	for i := range c.Events {
 		e := &c.Events[i]
-		k.text(item("events", i, "title"), e.Title, maxShortText, required)
-		k.text(item("events", i, "location"), e.Location, maxShortText, optional)
-		if zone == nil {
-			continue // times can't be read without a valid time zone
-		}
-		e.StartTime = k.localTime(item("events", i, "start"), e.Start, zone, required)
-		e.EndTime = k.localTime(item("events", i, "end"), e.End, zone, optional)
-		if !e.StartTime.IsZero() && !e.EndTime.IsZero() && !e.EndTime.After(e.StartTime) {
-			k.fail(item("events", i, "end"), "must be after start")
-		}
+		k.where = fmt.Sprintf("%sevents[%d].", all, i)
+		e.check(k, zone)
+		k.where = all
 		// Two events with the same title and start would get the same calendar ID,
 		// and calendar apps would show only one of them.
 		if !e.StartTime.IsZero() {
 			id := eventID(*e)
 			if first, ok := seen[id]; ok {
-				k.fail(item("events", i, ""), fmt.Sprintf("same title and start as events[%d]", first))
+				k.fail(fmt.Sprintf("events[%d]", i), fmt.Sprintf("same title and start as events[%d]", first))
 			} else {
 				seen[id] = i
 			}
@@ -235,19 +257,19 @@ func (c *Content) checkEvents(k *checker, zone *time.Location) {
 
 func (c *Content) checkNews(k *checker) {
 	k.count("news", len(c.News))
+	all := k.where
 	for i := range c.News {
-		n := &c.News[i]
-		k.text(item("news", i, "title"), n.Title, maxShortText, required)
-		k.text(item("news", i, "summary"), n.Summary, maxLongText, optional)
-		n.DateTime = k.date(item("news", i, "date"), n.Date)
+		k.where = fmt.Sprintf("%snews[%d].", all, i)
+		c.News[i].check(k)
 	}
+	k.where = all
 }
 
 // ReadFile reads the photo from images/ and checks it: within the size limit, and
 // really the JPEG or PNG its name says. It records the photo's size in pixels,
 // which the page needs so the layout doesn't jump while the photo loads.
 func (p *Photo) ReadFile(dir *os.Root) error {
-	name := path.Join("images", p.File)
+	name := path.Join(imagesDir, p.File)
 	data, err := readLimited(dir, name, maxPhotoBytes)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
@@ -297,12 +319,4 @@ func readLimited(dir *os.Root, name string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("larger than %g MiB", float64(limit)/(1<<20))
 	}
 	return data, nil
-}
-
-// item names one field of a list item, such as events[2].start, for error messages.
-func item(list string, i int, field string) string {
-	if field == "" {
-		return fmt.Sprintf("%s[%d]", list, i)
-	}
-	return fmt.Sprintf("%s[%d].%s", list, i, field)
 }

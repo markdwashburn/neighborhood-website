@@ -1,6 +1,6 @@
 # Runs the site: "app" builds the pages from the content in its database and stays
-# running as the editor, where people sign in; "web" serves the pages and passes the
-# editor's address (edit.localhost here) on to "app".
+# running as the editor, where people sign in and change the content; "web" serves
+# the pages and passes the editor's address (edit.localhost here) on to "app".
 # Start with: docker compose up -d --build
 
 # Safety settings shared by both containers (merged in with "<<: *hardened").

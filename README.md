@@ -7,8 +7,8 @@ Status: early development. The site is a single home page: the group's name and
 introduction, a photo, upcoming events with a calendar feed (`/calendar.ics`), news
 and social media links. Sections without content are left out. The content is kept in
 a database, filled from a content folder the first time the site starts. People can
-sign in to an editor at its own address, with a password and an authenticator app;
-editing the content there is the next step.
+sign in to an editor at its own address, with a password and an authenticator app,
+and change the text, events and news there. Changing the photo there comes later.
 
 ## Requirements
 
@@ -98,12 +98,12 @@ the program that builds the pages runs as its own user.
 
 | Field | Required | What it is |
 | --- | --- | --- |
-| `schemaVersion` | Yes | The content format's version: `1` |
+| `schemaVersion` | Yes | The content format's version: `2` |
 | `siteName` | Yes | The site's name, at the top of every page |
 | `organizationName` | No | The group's name, in the footer |
 | `tagline` | No | A short line under the site's name |
 | `description` | No | A one-sentence summary for search engines |
-| `intro` | No | Introduction paragraphs: a list of text |
+| `intro` | No | The introduction: one text, with light formatting (see below) |
 | `siteUrl` | With events | The site's address, starting with `https://` |
 | `timeZone` | With events | The neighborhood's time zone, such as `America/New_York` |
 | `photo` | No | `file`, `alt` (required), `caption` and `credit` (`text`, `url`) |
@@ -116,8 +116,15 @@ the program that builds the pages runs as its own user.
 - **Times:** events use local time in the `timeZone`, such as `2027-01-07T19:00`;
   news uses dates, such as `2026-12-10`. The page shows the next 10 events and the 10
   newest news items; the calendar feed has every event.
-- **Limits:** names and titles up to 150 characters, paragraphs and summaries up to
-  2,000, and up to 100 items in each list. Links must start with `https://`.
+- **Formatting:** `intro` and a news item's `summary` are written in Markdown, limited
+  to what keeps pages tidy and accessible: paragraphs (separated by an empty line),
+  `**bold**`, `*italic*`, bulleted and numbered lists, links written as
+  `[text](https://example.org)` (`https://` and `mailto:` only), and subheadings
+  (lines that start with `## `). Anything else (HTML, images, tables, code, quotes,
+  other heading levels) is refused with a message. Other fields are plain text.
+- **Limits:** names and titles up to 150 characters, the introduction and each
+  summary up to 10,000, and up to 100 items in each list. Links must start with
+  `https://`.
 
 If the content has a problem, nothing is built, and the log says what's wrong:
 
@@ -162,7 +169,7 @@ over HTTPS: browsers don't send its sign-in cookie over a plain connection, exce
 your own computer.
 
 Signing in is slowed down after repeated failures, for the account and for the
-address they come from. Sessions end after 30 minutes without use, and 8 hours after
+address they come from. Sessions end after 2 hours without use, and 8 hours after
 signing in.
 
 The limit per address counts the address the web server sees. Behind a proxy (the
@@ -171,6 +178,30 @@ every visitor, so all visitors share one limit: enough requests from anyone can 
 the sign-in page answer "too many requests" for everyone, for as long as they keep
 coming. This app doesn't yet have a setting for taking the visitor's address from a
 proxy.
+
+## Edit the content
+
+After signing in, the editor lists the site's general text (name, tagline,
+introduction, social media links), its events and its news. Open one to change it, or
+add an event or a news item.
+
+- **Save draft** keeps your changes without showing them on the site. The page then
+  shows how the formatted text will look.
+- **Save and publish** puts them on the site, which is rebuilt right away.
+- **Discard this draft** drops unpublished changes; **Take off the site** removes an
+  event or news item from the site and keeps it as a draft.
+- **History** lists every saved version of an item, with who saved it and when. Copying
+  an earlier version makes it the draft; publish it to put it back on the site.
+
+A form with a problem saves nothing and says what to fix. If two people edit the same
+item, the second save is refused instead of overwriting the first: open the item
+again and make the changes to the newer version. A change is published only if the
+whole site still passes its checks with it; otherwise it stays a draft.
+
+Every signed-in person can edit and publish. The photo, the site's address and the
+time zone can't be changed in the editor yet: use a content folder and `import` for
+those. Importing a content folder replaces what's on the site, including text
+changed in the editor, and drops every draft (the versions stay in the database).
 
 ## Back up and restore
 
@@ -219,7 +250,10 @@ content and accounts. Plain `docker compose down` keeps them.
 ## Logs
 
 `docker compose logs` shows what the page builder reported (the site's name, or any
-problems with the content) and the web server's logs. If `docker compose up` says
+problems with the content), the editor's log and the web server's logs. The editor
+writes one line for each sign-in, failed sign-in, change to the content and refused
+request, naming the person by their number in the database, never by password, code
+or the text they wrote. If `docker compose up` says
 that `app` is unhealthy, `docker compose logs app` shows what stopped it, such as a
 problem in the content or in `EDITOR_URL`. To protect visitors' privacy, the
 access log records only the date and time, the visitor's IP address with its last part
@@ -336,8 +370,10 @@ The editor:
   started. Forms submitted from another website are refused.
 - **Its pages** are never cached, carry their own strict Content Security Policy, and
   are answered only under the editor's own name.
-- **A record** is kept of sign-ins, sign-outs and sign-up links, without passwords,
-  codes or tokens. The web server's logs leave out the secret part of sign-up links.
+- **A record** is kept in the database of sign-ins, sign-outs, sign-up links, every
+  change to the content (drafts saved, published, discarded, taken down, with who
+  did it) and every refused request, without passwords, codes or tokens. The web
+  server's logs leave out the secret part of sign-up links.
 
 Not protected against: someone who tricks a person into typing their password and a
 fresh code into a fake sign-in page.
@@ -388,6 +424,8 @@ Other material, under its own terms:
   authenticator codes; and `github.com/boombuler/barcode` (MIT,
   https://github.com/boombuler/barcode) for the QR code. The same applies: if you
   publish a built image, include their copyright notices and licenses with it.
+- For formatted text it includes `github.com/yuin/goldmark` (MIT, "Copyright (c) 2019
+  Yusuke Inuzuka", https://github.com/yuin/goldmark), under the same condition.
 - The page builder is compiled, and its code tested, in the official Go image
   (Go is BSD-3-Clause, on Debian).
 - The test tools run from container images under their own licenses and aren't
