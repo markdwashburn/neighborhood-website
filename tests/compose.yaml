@@ -18,16 +18,17 @@ x-hardened: &hardened
   <<: *locked-down
   user: "65534:65534"
 
-# Waits until both sample sites are rendered.
+# Waits until both sample sites are rendered (each "app" is healthy once it has
+# written its site and its editor answers).
 x-rendered: &rendered
-  render:
-    condition: service_completed_successfully
-  render-minimal:
-    condition: service_completed_successfully
+  app:
+    condition: service_healthy
+  app-minimal:
+    condition: service_healthy
 
 # A data folder kept in memory, in place of the "data" volume: each test run starts
 # with an empty database, so it always renders the content folder as it is now.
-# Docker makes the folder owned by root, so the mode lets the renderer's user write
+# Docker makes the folder owned by root, so the mode lets the app's user write
 # to it (as in /tmp); nothing else runs in that container.
 x-fresh-data: &fresh-data
   type: tmpfs
@@ -35,25 +36,40 @@ x-fresh-data: &fresh-data
   tmpfs:
     mode: 0o1777
 
+# The same for the editor's encryption key: a new one each test run.
+x-fresh-keys: &fresh-keys
+  type: tmpfs
+  target: /keys
+  tmpfs:
+    mode: 0o1777
+
 services:
-  render:
+  app:
+    environment:
+      EDITOR_URL: http://edit.test:8080
     volumes:
       - *fresh-data
+      - *fresh-keys
 
-  # The test copy of the site: no published port, only on the internal test network.
+  # The test copy of the site: no published port, only on the internal networks. The
+  # tests reach the editor through it under the name edit.test.
   web:
     ports: !reset []
-    networks: [tests]
+    networks: !override
+      internal:
+      tests:
+        aliases: [edit.test]
 
   # A second test site, rendered from tests/content-minimal (only the required
   # content), to check that the optional sections are left out cleanly. It takes the
   # main site's settings and images from compose.yaml ("extends"), so the two can't
   # drift apart; only the content, the volume and the network differ.
-  render-minimal:
-    extends: { file: compose.yaml, service: render }
+  app-minimal:
+    extends: { file: compose.yaml, service: app }
     volumes:
       - ./tests/content-minimal:/content:ro
       - *fresh-data
+      - *fresh-keys
       - public-minimal:/out
 
   web-minimal:
@@ -66,14 +82,14 @@ services:
         read_only: true
         volume:
           nocopy: true
-    networks: [tests]
-    # Replaces web's dependency on "render" instead of adding to it.
+    networks: !override [tests]
+    # Replaces web's dependency on "app" instead of adding to it.
     depends_on: !override
-      render-minimal:
-        condition: service_completed_successfully
+      app-minimal:
+        condition: service_healthy
 
   # Checks the Go code: formatting (gofmt), common mistakes (go vet) and the unit
-  # tests (go test, including the fuzz test's saved inputs). Runs in the renderer's
+  # tests (go test, including the fuzz test's saved inputs). Runs in the app's
   # build stage (app/Dockerfile), so it uses the same Go as the real build. No network.
   go:
     <<: *hardened
@@ -192,25 +208,28 @@ services:
     network_mode: none
     mem_limit: 128m
 
-  # Sends requests to both test sites and checks the responses (tests/*.hurl).
-  # Reaches only the sites: the tests network has no route to the internet.
+  # Sends requests to both test sites and the editor and checks the responses
+  # (tests/*.hurl). Reaches only the sites: the tests network has no route to the
+  # internet.
   http:
     <<: *hardened
     image: ghcr.io/orange-opensource/hurl:8.1.0@sha256:f8aed33658ba793ed53c5a5b2e57cadd9ec9322c8b56c550652c1f4cbaa241c5
-    command: --test --variable base=http://web:8080 --variable minimal=http://web-minimal:8080 --glob "/tests/*.hurl"
+    command: --test --variable base=http://web:8080 --variable minimal=http://web-minimal:8080 --variable editor=http://edit.test:8080 --glob "/tests/*.hurl"
     volumes: [./tests:/tests:ro]
     networks: [tests]
     depends_on: [web, web-minimal]
     mem_limit: 64m
 
-  # Checks every page of the site for accessibility problems (tests/a11y/check.mjs).
-  # Built from tests/a11y; runs on the tests network with no route to the internet.
+  # Checks every page of the site, and the editor's sign-in page, for accessibility
+  # problems (tests/a11y/check.mjs). Built from tests/a11y; runs on the tests network
+  # with no route to the internet.
   a11y: &a11y
     <<: *hardened
     build: tests/a11y
     image: neighborhood-website-a11y
     environment:
       BASE_URL: http://web:8080
+      EDITOR_URL: http://edit.test:8080
       HOME: /tmp
     volumes: [public:/site:ro]
     networks: [tests]

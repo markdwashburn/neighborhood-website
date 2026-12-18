@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Title}} · {{.SiteName}} editor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/editor.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <span class="site-name">{{.SiteName}} editor</span>
+      {{- with .User}}
+      <span class="meta">Signed in as {{.Name}}</span>
+      {{- end}}
+    </div>
+  </header>
+
+  <main id="main" class="wrap editor">
+    <h1>{{.Title}}</h1>
+    {{- with .Problem}}
+    <p class="problem" role="alert">{{.}}</p>
+    {{- end}}
+{{template "main" .}}
+  </main>
+</body>
+</html>

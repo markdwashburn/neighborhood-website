@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -321,4 +322,31 @@ func swapIn(data *os.Root) error {
 		return err
 	}
 	return data.RemoveAll(oldImagesDir)
+}
+
+// errDataInUse means the editor is running on the data folder.
+var errDataInUse = errors.New("the editor is running on this data: stop it first (docker compose stop app), then try again")
+
+// lockData marks the data folder as in use until the returned function is
+// called, with a lock the operating system holds on the folder itself (nothing
+// is written). The editor takes it shared for as long as it runs; restore takes
+// it exclusive, which fails with errDataInUse while an editor runs, in this or
+// any other container that has the same folder.
+func lockData(dataDir string, exclusive bool) (func(), error) {
+	dir, err := os.Open(dataDir) //nolint:gosec // the folder the operator named with -data
+	if err != nil {
+		return nil, fmt.Errorf("data folder: %w", err)
+	}
+	how := syscall.LOCK_SH
+	if exclusive {
+		how = syscall.LOCK_EX
+	}
+	if err := syscall.Flock(int(dir.Fd()), how|syscall.LOCK_NB); err != nil { //nolint:gosec // a file descriptor fits an int
+		_ = dir.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errDataInUse
+		}
+		return nil, fmt.Errorf("data folder: %w", err)
+	}
+	return func() { _ = dir.Close() }, nil // closing the folder releases the lock
 }

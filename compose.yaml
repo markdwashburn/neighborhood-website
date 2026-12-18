@@ -1,5 +1,7 @@
-# Runs the site: "render" builds the pages from the content in its database, then
-# "web" serves them. Start with: docker compose up -d --build
+# Runs the site: "app" builds the pages from the content in its database and stays
+# running as the editor, where people sign in; "web" serves the pages and passes the
+# editor's address (edit.localhost here) on to "app".
+# Start with: docker compose up -d --build
 
 # Safety settings shared by both containers (merged in with "<<: *hardened").
 x-hardened: &hardened
@@ -19,23 +21,40 @@ x-hardened: &hardened
       max-file: "3"
 
 services:
-  # Runs once: writes the finished site into the "public" volume, then exits. The
-  # content is in a database in the "data" volume; the first run fills it from the
-  # content folder. If the content has a problem, it prints what's wrong, exits
-  # with an error and leaves the previous site in place, and "web" doesn't start.
-  render:
+  # Writes the finished site into the "public" volume, then runs the editor. The
+  # content is in a database in the "data" volume; the first start fills it from the
+  # content folder. If the content or the editor's address has a problem, it prints
+  # what's wrong and exits with an error, leaving the previous site in place.
+  # "docker compose up" then reports that app is unhealthy and doesn't start "web";
+  # Docker keeps starting app again until it's fixed. "docker compose logs app"
+  # shows why.
+  app:
     <<: *hardened
     build: app
-    image: neighborhood-website-render
+    image: neighborhood-website-app
+    command: ["serve"]
+    environment:
+      # The editor's address as people type it. Sign-up links are made from it.
+      EDITOR_URL: ${EDITOR_URL:-http://edit.localhost:8080}
     # The content folder, read on the first run and by "import"; another one can be
     # used with CONTENT_DIR=/path/to/content.
     volumes:
       - ${CONTENT_DIR:-./content}:/content:ro
       - data:/data
+      - keys:/keys
       - public:/out
-    network_mode: none
-    mem_limit: 128m
-    restart: "no"
+    # Reachable only by "web", and with no way out to the internet.
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "/app", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    # Checking a password uses 46 MB on purpose; at most two are checked at once.
+    mem_limit: 256m
+    restart: unless-stopped
 
   web:
     <<: *hardened
@@ -53,15 +72,28 @@ services:
           nocopy: true
     ports:
       - "127.0.0.1:8080:8080"
+    networks:
+      - default
+      - internal
     depends_on:
-      render:
-        condition: service_completed_successfully
+      app:
+        condition: service_healthy
     mem_limit: 128m
     restart: unless-stopped
 
+networks:
+  # Between "web" and "app" only: no ports on the host, no route to the internet.
+  internal:
+    internal: true
+
 volumes:
-  # The database and images: the site's content. Only "render" uses it. Unlike
-  # "public", it can't be rebuilt: back it up (README › Back up and restore).
+  # The database and images: the site's content and its editors' accounts. Only
+  # "app" uses it. Unlike "public", it can't be rebuilt: back it up (README › Back
+  # up and restore).
   data:
-  # The finished site. Only "render" can write to it; "web" reads it.
+  # The key that encrypts the editors' authenticator secrets in the database. Kept
+  # apart from "data" and out of backups, so a copy of the database alone can't
+  # produce sign-in codes.
+  keys:
+  # The finished site. Only "app" can write to it; "web" reads it.
   public:

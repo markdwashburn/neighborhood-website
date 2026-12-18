@@ -57,7 +57,7 @@ jobs:
       - name: Download the test tools and build the site
         run: |
           docker compose pull --ignore-buildable
-          docker compose build --pull web render go go-lint
+          docker compose build --pull web app go go-lint
       - name: Go
         run: docker compose run --rm --pull never go
       - name: Go lint
@@ -100,19 +100,19 @@ jobs:
       - name: Scan the site images, the test packages and the container settings
         run: |
           docker save neighborhood-website -o "$RUNNER_TEMP/site.tar"
-          docker save neighborhood-website-render -o "$RUNNER_TEMP/render.tar"
+          docker save neighborhood-website-app -o "$RUNNER_TEMP/app.tar"
           trivy() {
             docker run --rm -v "$RUNNER_TEMP:/work" -v "$PWD:/repo:ro" "$TRIVY" "$@" \
               --disable-telemetry --skip-version-check --cache-dir /work/cache --exit-code 1 \
               --ignorefile /repo/tests/.trivyignore
           }
           trivy image --ignore-unfixed --input /work/site.tar
-          trivy image --ignore-unfixed --input /work/render.tar
+          trivy image --ignore-unfixed --input /work/app.tar
           trivy fs --ignore-unfixed --scanners vuln /repo/tests/a11y
           trivy config --severity MEDIUM,HIGH,CRITICAL /repo
-      # Fails if the renderer calls code in Go's standard library with a known
-      # vulnerability (govulncheck). Runs in the renderer's build stage, so it checks
-      # the Go version the renderer is built with; downloads govulncheck and its
+      # Fails if the app calls code in Go's standard library, or in a library it
+      # uses, with a known vulnerability (govulncheck). Runs in the app's build stage,
+      # so it checks the Go version the app is built with; downloads govulncheck and its
       # vulnerability database.
       # shortcut: Dependabot doesn't update the govulncheck version below; update it by
       # hand with each govulncheck release, or when the check stops working.

@@ -1,0 +1,10 @@
+{{define "main" -}}
+    <p>You're signed in as {{.User.Name}} ({{.User.Email}}), with the role "{{.User.Role}}".</p>
+    <p>Editing the site's content comes in a later version.</p>
+    <form method="post" action="/logout">
+      <p><button type="submit">Sign out</button></p>
+    </form>
+    <form method="post" action="/logout-everywhere">
+      <p><button type="submit" class="quiet">Sign out on every device</button></p>
+    </form>
+{{- end}}

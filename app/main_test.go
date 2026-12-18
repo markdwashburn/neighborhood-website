@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // site is a throwaway data folder and output folder for running commands.
@@ -187,5 +188,51 @@ func TestRunUnknownCommand(t *testing.T) {
 	}
 	if _, err := s.run("", nil, "check", "extra"); err == nil {
 		t.Error("an extra argument was accepted")
+	}
+}
+
+// TestCreateAdmin checks that create-admin prints a working one-time link, and
+// refuses bad input and people who already enrolled.
+func TestCreateAdmin(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	var out, log bytes.Buffer
+	args := []string{"create-admin", "-data", data, "-url", "https://edit.example.org", "-email", " Sam@Example.org", "-name", "Sam Example"}
+	if err := run(ctx, args, nil, &out, &log); err != nil {
+		t.Fatalf("create-admin: error = %v", err)
+	}
+	link := strings.TrimSpace(out.String())
+	if !strings.HasPrefix(link, "https://edit.example.org/enroll/") || len(link) != len("https://edit.example.org/enroll/")+43 {
+		t.Fatalf("create-admin printed %q, want an enrollment link", link)
+	}
+	st, err := OpenStore(ctx, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	token := link[strings.LastIndex(link, "/")+1:]
+	u, err := st.EnrollmentUser(ctx, hashSecret(token), time.Now())
+	if err != nil || u.Email != "sam@example.org" || u.Role != RoleAdmin {
+		t.Errorf("the link is for %+v (%v), want the new admin", u, err)
+	}
+
+	// Asking again, before they enroll, gives a new link; the old one stops working.
+	out.Reset()
+	if err := run(ctx, args, nil, &out, &log); err != nil {
+		t.Fatalf("create-admin again: error = %v", err)
+	}
+	if _, err := st.EnrollmentUser(ctx, hashSecret(token), time.Now()); err == nil || strings.TrimSpace(out.String()) == link {
+		t.Error("create-admin again: the first link should stop working")
+	}
+
+	for name, bad := range map[string][]string{
+		"no email":       {"create-admin", "-data", data, "-name", "Sam"},
+		"not an email":   {"create-admin", "-data", data, "-email", "sam", "-name", "Sam"},
+		"no name":        {"create-admin", "-data", data, "-email", "pat@example.org"},
+		"bad editor URL": {"create-admin", "-data", data, "-url", "edit.example.org", "-email", "pat@example.org", "-name", "Pat"},
+	} {
+		if err := run(ctx, bad, nil, &out, &log); err == nil {
+			t.Errorf("create-admin with %s: no error", name)
+		}
 	}
 }

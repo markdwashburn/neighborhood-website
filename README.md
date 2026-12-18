@@ -6,8 +6,9 @@ container and is designed for other groups to set up and customize their own cop
 Status: early development. The site is a single home page: the group's name and
 introduction, a photo, upcoming events with a calendar feed (`/calendar.ics`), news
 and social media links. Sections without content are left out. The content is kept in
-a database, filled from a content folder the first time the site starts; editing it
-in the browser is the next step.
+a database, filled from a content folder the first time the site starts. People can
+sign in to an editor at its own address, with a password and an authenticator app;
+editing the content there is the next step.
 
 ## Requirements
 
@@ -33,8 +34,9 @@ From the project folder:
 docker compose up -d --build
 ```
 
-The site is at http://localhost:8080. It listens only on your own computer
-(127.0.0.1), not on your network.
+The site is at http://localhost:8080, and its editor at http://edit.localhost:8080
+(see "Sign in to the editor"). Both listen only on your own computer (127.0.0.1), not
+on your network.
 
 To see its log output:
 
@@ -70,8 +72,8 @@ does nothing by itself. To replace the site's content with the folder's, import 
 then build the pages again:
 
 ```sh
-CONTENT_DIR=/path/to/my-content docker compose run --rm render import
-docker compose run --rm render
+CONTENT_DIR=/path/to/my-content docker compose run --rm app import
+docker compose run --rm app render
 ```
 
 The import replaces all the content, or none of it if the folder has a problem. The
@@ -79,14 +81,14 @@ database keeps the earlier content as history. To only check a content folder,
 without changing anything:
 
 ```sh
-CONTENT_DIR=/path/to/my-content docker compose run --rm render check
+CONTENT_DIR=/path/to/my-content docker compose run --rm app check
 ```
 
 To get the site's content back out as a content folder (a tar archive of
 `content.json` and `images/`):
 
 ```sh
-docker compose run --rm -T render export > my-content.tar
+docker compose run --rm -T app export > my-content.tar
 ```
 
 Keep the content folder readable by other users (the default for files you create):
@@ -120,16 +122,60 @@ the program that builds the pages runs as its own user.
 If the content has a problem, nothing is built, and the log says what's wrong:
 
 ```sh
-docker compose logs render
+docker compose logs app
 ```
 
 For example, `content.json: events[2].start: must look like 2027-01-07T19:00`. List
 items are counted from 0, so `events[2]` is the third event. If the site was already
 running, it keeps serving its earlier pages; otherwise it doesn't start.
 
+## Sign in to the editor
+
+The editor is where people sign in to work on the site. It has its own address: the
+site's name with `edit.` in front, so `http://edit.localhost:8080` on your own
+computer. Signing in takes an email address, a password and a six-digit code from an
+authenticator app (any app that supports the usual TOTP codes).
+
+Nobody can sign up by themselves. To add the first admin, with the site running:
+
+```sh
+docker compose run --rm app create-admin -email sam@example.org -name "Sam Example"
+```
+
+It prints a link that works once, for one hour. At that link the person chooses a
+password (at least 12 characters), sets up their authenticator app, and gets ten
+recovery codes to keep for when the app isn't at hand. Running the command again
+before they've finished prints a new link and cancels the old one.
+
+If an admin loses both their authenticator and their recovery codes, or forgets
+their password, start their sign-in over. This removes their password, authenticator
+and recovery codes, signs them out everywhere, and prints a new link:
+
+```sh
+docker compose run --rm app create-admin -reset -email sam@example.org
+```
+
+For a site with its own address, set `EDITOR_URL` to the editor's address, such as
+`EDITOR_URL=https://edit.example.org`, wherever you start the site: the links are
+made from it, and the editor answers only under that name. The editor must be served
+over HTTPS: browsers don't send its sign-in cookie over a plain connection, except on
+your own computer.
+
+Signing in is slowed down after repeated failures, for the account and for the
+address they come from. Sessions end after 30 minutes without use, and 8 hours after
+signing in.
+
+The limit per address counts the address the web server sees. Behind a proxy (the
+HTTPS server in front of a real site, for example), that is the proxy's address for
+every visitor, so all visitors share one limit: enough requests from anyone can make
+the sign-in page answer "too many requests" for everyone, for as long as they keep
+coming. This app doesn't yet have a setting for taking the visitor's address from a
+proxy.
+
 ## Back up and restore
 
-The site's content exists only in the `data` volume: the database and the images.
+The site's content and its editors' accounts exist only in the `data` volume: the
+database and the images.
 Unlike the finished pages, it can't be rebuilt, so back it up, and keep the backups
 somewhere other than the computer the site runs on.
 
@@ -137,32 +183,45 @@ To write a backup (a tar archive of the database and the images) while the site 
 running:
 
 ```sh
-docker compose run --rm -T render backup > backup.tar
+docker compose run --rm -T app backup > backup.tar
 ```
 
 The backup is a consistent copy even if the content changes while it runs. Keep
 backups private: the database holds more than the site shows, including earlier
-versions of the content and items that were taken off the site.
+versions of the content, items that were taken off the site, and the editors' names,
+email addresses and sign-in records. Passwords and recovery codes are stored only as
+hashes, and authenticator secrets only encrypted.
 
-To replace the site's content with a backup's, then build the pages again:
+To replace the site's content and accounts with a backup's, stop the editor first,
+then start it again, which also builds the pages. A restore refuses to run while the
+editor is running:
 
 ```sh
-docker compose run --rm -T render restore < backup.tar
-docker compose run --rm render
+docker compose stop app
+docker compose run --rm -T app restore < backup.tar
+docker compose start app
 ```
 
 The restore checks the backup first (only the files a backup holds, an undamaged
 database with the tables this app creates, valid content) and changes nothing if any
-check fails. Nothing else may change the content while it runs. If it's interrupted,
-run it again with the same backup.
+check fails. If it's interrupted, run it again with the same backup.
 
-`docker compose down -v` deletes the `data` volume, and with it the content. Plain
-`docker compose down` keeps it.
+The key that encrypts the authenticator secrets is in its own volume, `keys`, and
+isn't in the backup, so that a copy of a backup can't produce sign-in codes. Back the
+`keys` volume up separately if you want to move the site to another computer without
+anyone setting up their authenticator again. Without the key, people can still sign
+in with a recovery code, and an admin's sign-in can be started over (see "Sign in to
+the editor").
+
+`docker compose down -v` deletes the `data` and `keys` volumes, and with them the
+content and accounts. Plain `docker compose down` keeps them.
 
 ## Logs
 
 `docker compose logs` shows what the page builder reported (the site's name, or any
-problems with the content) and the web server's logs. To protect visitors' privacy, the
+problems with the content) and the web server's logs. If `docker compose up` says
+that `app` is unhealthy, `docker compose logs app` shows what stopped it, such as a
+problem in the content or in `EDITOR_URL`. To protect visitors' privacy, the
 access log records only the date and time, the visitor's IP address with its last part
 removed (for example `203.0.113.0`), the page requested without any query string, the
 response status, size and time, the name of the site the visitor came from, and the
@@ -172,18 +231,20 @@ appear only in the access log. Docker keeps at most 3 log files of 10 MB each.
 
 ## Run the tests
 
-The tests check the page builder's Go code (formatting, common mistakes, unit tests
+The tests check the app's Go code (formatting, common mistakes, unit tests
 and linters), the HTML, CSS and SVG files, the links within the site, the GitHub
 workflows (for mistakes and security problems), the Dockerfiles (best practices), the
-site's responses (status codes, security headers, caching and request limits), and
-accessibility (axe-core in a headless browser, in light and dark mode). They run in
+site's and the editor's responses (status codes, security headers, caching and
+request limits), and accessibility of the site's pages and the editor's sign-in page (axe-core in a
+headless browser, in light and dark mode). They run in
 containers with no internet access.
 
 The site-level tests run on two test sites, rendered by the tests themselves: one from
 the sample content in `content/`, and one from `tests/content-minimal/`, which has
 only the required content, to check that sections without content are left out
-cleanly. Each test run starts both with an empty database, kept in memory, so they
-always show the content folders as they are now.
+cleanly. Each test site starts with an empty database, kept in memory, and keeps
+running between tests; the first line of the test commands below removes the test
+sites of an earlier run, so the tests always show the content folders as they are now.
 
 The commands below set `COMPOSE_FILE`, which tells Docker Compose to use the site's
 file together with the test file. The parentheses keep that setting to these commands.
@@ -202,6 +263,7 @@ Then run the tests (offline):
 ```sh
 (
   export COMPOSE_FILE=compose.yaml:tests/compose.yaml
+  docker compose down -v
   for test in go go-lint html links links-minimal workflows workflow-security \
       dockerfiles http a11y a11y-minimal; do
     docker compose run --rm --pull never "$test" || { echo "FAILED: $test"; exit 1; }
@@ -228,7 +290,7 @@ runs and rebuilt only when `tests/a11y/` changes.
 ## Known-vulnerability scan
 
 The CI workflow also checks both site images, the test packages in `tests/a11y/` and
-the container settings for known security problems, using Trivy, and the renderer's
+the container settings for known security problems, using Trivy, and the app's
 Go code using govulncheck. Both need the internet to download their vulnerability
 databases (Trivy's is about 150 MB), so they run on GitHub (on every pull request and
 every Monday), not with the offline tests. `tests/.trivyignore` lists
@@ -237,14 +299,15 @@ known problems accepted for now, each with an expiry date.
 ## Security defaults
 
 Both containers run as non-root users with read-only file systems, no Linux
-capabilities, and memory and process limits. The program that builds the pages has no
-network access, runs on a minimal image with no shell, and reads the content folder
+capabilities, and memory and process limits. The app, which builds the pages and
+runs the editor, can be reached only by the web server and has no way out to the
+internet; it runs on a minimal image with no shell, and reads the content folder
 read-only. It checks all the content before building anything (sizes, formats, and
 links that must use `https://`), and escapes text so that content can't add HTML or
 scripts to the pages. Only it can write the finished pages; the web server reads
 them read-only.
 
-Only the program that builds the pages can read the database and its backups' working
+Only the app can read the database and its backups' working
 copies (the web server has no access to them). Content is passed to the database as
 data, never as part of a command, and is checked again each time it's read back. A
 backup is checked before it replaces anything.
@@ -253,8 +316,31 @@ The Go libraries the program uses are pinned to exact versions with checksums
 (`app/go.mod` and `app/go.sum`); the build downloads them in one step, refuses any
 that don't match, and then compiles with no network access.
 
-The web server allows only GET and HEAD requests, hides its version, and sends
-security headers (including a Content Security Policy) on every response.
+The web server allows only GET and HEAD requests to the public site, hides its
+version, and sends security headers (including a Content Security Policy) on every
+response.
+
+The editor:
+
+- **Signing in** needs a password and an authenticator code. Passwords are stored as
+  Argon2id hashes; authenticator secrets are encrypted with a key kept outside the
+  database; recovery codes, session tokens and sign-up links are stored only as
+  hashes. A code works once.
+- **Guessing** is slowed down per account (growing waits of up to 15 minutes, never a
+  permanent lockout) and limited per address by the web server. The waits apply to
+  the right password too, so someone who knows an editor's email address can delay
+  that editor's sign-ins by failing on purpose. A failed sign-in gets the same answer
+  whatever was wrong, so it doesn't show which accounts exist.
+- **Sessions** use a cookie that scripts can't read and that browsers send only to
+  the editor, over a secure connection, and never with requests that another website
+  started. Forms submitted from another website are refused.
+- **Its pages** are never cached, carry their own strict Content Security Policy, and
+  are answered only under the editor's own name.
+- **A record** is kept of sign-ins, sign-outs and sign-up links, without passwords,
+  codes or tokens. The web server's logs leave out the secret part of sign-up links.
+
+Not protected against: someone who tricks a person into typing their password and a
+fresh code into a fake sign-in page.
 
 To report a security problem, see `SECURITY.md`.
 
@@ -296,6 +382,12 @@ Other material, under its own terms:
   `github.com/dustin/go-humanize` (MIT). If you publish a built image, include their
   copyright notices and licenses with it; `modernc.org/sqlite` lists them all in its
   `LICENSE-3RD-PARTY.md`.
+- It also includes, for the editor's sign-in: `golang.org/x/crypto` (BSD-3-Clause,
+  https://pkg.go.dev/golang.org/x/crypto) for password hashing;
+  `github.com/pquerna/otp` (Apache-2.0, https://github.com/pquerna/otp) for
+  authenticator codes; and `github.com/boombuler/barcode` (MIT,
+  https://github.com/boombuler/barcode) for the QR code. The same applies: if you
+  publish a built image, include their copyright notices and licenses with it.
 - The page builder is compiled, and its code tested, in the official Go image
   (Go is BSD-3-Clause, on Debian).
 - The test tools run from container images under their own licenses and aren't

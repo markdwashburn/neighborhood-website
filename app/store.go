@@ -107,7 +107,7 @@ func openDB(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	db.SetMaxOpenConns(1) // this program does one thing at a time
+	db.SetMaxOpenConns(1) // one connection: the editor's requests take turns at the database
 	return db, nil
 }
 

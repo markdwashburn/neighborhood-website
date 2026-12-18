@@ -1,0 +1,9 @@
+{{define "main" -}}
+    <p>Your sign-in is set up. These recovery codes are shown only now: print them or write them down, and keep them somewhere safe. Each one works once, in place of the code from your authenticator app, if you lose your phone.</p>
+    <ul class="codes">
+      {{- range .Codes}}
+      <li><code>{{.}}</code></li>
+      {{- end}}
+    </ul>
+    <p><a href="/login">I've saved them: go to sign in</a></p>
+{{- end}}
