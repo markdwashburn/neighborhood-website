@@ -16,10 +16,21 @@ Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
 X-Frame-Options: DENY
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Resource-Policy: same-origin
+Cache-Control: no-cache
 [Asserts]
 header "Server" not matches /\d/
 header "X-Powered-By" not exists
 body contains "<h1>"
+
+# Browsers revalidate (Cache-Control: no-cache); an unchanged page gets a short 304.
+GET {{base}}/
+HTTP 200
+[Captures]
+etag: header "ETag"
+
+GET {{base}}/
+If-None-Match: {{etag}}
+HTTP 304
 
 # The stylesheet loads, with the security headers.
 GET {{base}}/style.css
@@ -36,10 +47,13 @@ Content-Type: text/plain; charset=utf-8
 [Asserts]
 body contains "User-agent: *"
 
-# A missing page is a 404, still with the security headers and no version.
+# A missing page is a 404 with the site's own page, still with the security headers
+# and no version.
 GET {{base}}/does-not-exist
 HTTP 404
+Content-Type: text/html; charset=utf-8
 [Asserts]
+body contains "<h1>Page not found</h1>"
 header "Content-Security-Policy" exists
 header "X-Content-Type-Options" == "nosniff"
 header "X-Frame-Options" == "DENY"
@@ -51,10 +65,20 @@ POST {{base}}/
 HTTP 403
 [Asserts]
 header "Content-Security-Policy" exists
+body contains "<h1>Request not allowed</h1>"
 
-# Project files that aren't part of the site are never served (.dockerignore keeps
-# them out of the image).
+# Project files that aren't part of the site are never served: the renderer writes
+# only the finished site, and .dockerignore keeps the rest out of the images.
 GET {{base}}/Dockerfile
+HTTP 404
+
+GET {{base}}/content.json
+HTTP 404
+
+GET {{base}}/app/main.go
+HTTP 404
+
+GET {{base}}/templates/layout.html
 HTTP 404
 
 GET {{base}}/compose.yaml
@@ -70,7 +94,7 @@ GET {{base}}/.git/config
 HTTP 404
 
 # The photo loads as a JPEG, with the security headers.
-GET {{base}}/images/hero-768.jpg
+GET {{base}}/images/hero.jpg
 HTTP 200
 Content-Type: image/jpeg
 [Asserts]

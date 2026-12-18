@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}</title>
+  {{- with .Description}}
+  <meta name="description" content="{{.}}">
+  {{- end}}
+  <meta name="theme-color" content="#fbfaf6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121513" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="site-name" href="/">
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M21 3c-9.5 0-17 4.5-17 12.5 0 1.6.4 3 1.1 4.2L3 21.8 4.2 23l2.1-2.1c1.2.7 2.6 1.1 4.2 1.1C18.5 22 21 13 21 3Zm-10.5 17c-1 0-2-.3-2.8-.7l6.6-6.6-1.4-1.4-6.6 6.6c-.4-.8-.7-1.8-.7-2.9C5.6 9.3 11.4 5.4 19 5c-.4 8.6-3 15-8.5 15Z"/>
+        </svg>
+        {{.SiteName}}
+      </a>
+      <nav aria-label="Main">
+        <ul>
+          <li><a href="/"{{if .IsHome}} aria-current="page"{{end}}>Home</a></li>
+          {{- if .Upcoming}}
+          <li><a href="/#events">Events</a></li>
+          {{- end}}
+          {{- if .RecentNews}}
+          <li><a href="/#news">News</a></li>
+          {{- end}}
+          {{- if .Intro}}
+          <li><a href="/#about">About</a></li>
+          {{- end}}
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+{{template "main" .}}
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="footer-name">{{or .OrganizationName .SiteName}}</p>
+      {{- with .SocialLinks}}
+      <p>Social media:
+        {{- range $i, $link := .}}{{if $i}} ·{{end}} <a href="{{$link.URL}}">{{$link.Name}}</a>{{end}}</p>
+      {{- end}}
+      {{- if .IsHome}}{{with .Photo}}{{with .Credit}}
+      <p class="credit">
+        {{- if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}{{.Text}}{{end -}}
+      </p>
+      {{- end}}{{end}}{{end}}
+    </div>
+  </footer>
+</body>
+</html>

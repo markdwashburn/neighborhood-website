@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "siteName": "Maple Hill Neighborhood",
+  "organizationName": "Maple Hill Neighborhood Association",
+  "tagline": "Good neighbors, one block at a time",
+  "description": "Placeholder site for a neighborhood association: events, news and how to get involved.",
+  "intro": [
+    "Placeholder introduction: a few sentences about the neighborhood, its history, and what the association does."
+  ],
+  "siteUrl": "https://example.org",
+  "timeZone": "America/New_York",
+  "photo": {
+    "file": "hero.jpg",
+    "alt": "A sidewalk covered in fallen leaves, lined with orange and yellow autumn shrubs and trees",
+    "credit": {
+      "text": "Photo by David Fallas, CC0, from the WordPress Photo Directory",
+      "url": "https://wordpress.org/photos/photo/906a602983/"
+    }
+  },
+  "events": [
+    {
+      "title": "Holiday cookie swap",
+      "start": "2099-12-19T14:00",
+      "end": "2099-12-19T16:00",
+      "location": "Community center"
+    },
+    {
+      "title": "Monthly association meeting",
+      "start": "2099-01-07T19:00",
+      "end": "2099-01-07T20:30",
+      "location": "Library"
+    },
+    {
+      "title": "Snow shovel volunteer sign-up",
+      "start": "2099-01-23T10:00",
+      "location": "Online"
+    }
+  ],
+  "news": [
+    {
+      "date": "2026-12-10",
+      "title": "Winter coat drive starts Monday",
+      "summary": "Drop off clean coats at the community center through January 15."
+    },
+    {
+      "date": "2026-12-02",
+      "title": "New streetlights on our main street",
+      "summary": "The city finished installing LED streetlights."
+    },
+    {
+      "date": "2026-11-20",
+      "title": "Thank you, fall cleanup volunteers",
+      "summary": "Forty neighbors filled 120 bags of leaves and litter."
+    }
+  ],
+  "social": {
+    "facebook": "https://www.facebook.com/",
+    "instagram": "https://www.instagram.com/"
+  }
+}

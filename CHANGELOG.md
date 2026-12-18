@@ -7,9 +7,34 @@ early development: anything may change between them.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- The home page is built from a content folder (`content/content.json` and a photo)
+  each time the site starts, by a new page builder written in Go. Set `CONTENT_DIR` to
+  use your own content; README.md lists its fields.
+- The content is checked before anything is built: if it has a problem, the log lists
+  what's wrong and a running site keeps its earlier pages. Two events with the same
+  title and start are refused, since calendar apps would show only one. Photos may have
+  uppercase extensions, as phones name them (`IMG_1234.JPG`).
+- Sections without content (photo, events, news, social links) are left out, and
+  dates of events outside the current year show the year.
+- The site's own "Page not found" and "Request not allowed" pages.
+- Tests for the Go code (formatting, go vet, unit tests and golangci-lint) and a second
+  test site with only the required content. CI also checks the Go code with
+  govulncheck and scans the page builder's image.
+
 ### Changed
 
 - CI reuses the built accessibility test image between runs instead of rebuilding it.
+- Browsers check with the server before reusing a saved page (`Cache-Control:
+  no-cache`), so content changes show right away.
+- The home page photo comes in one size, 1024 pixels wide.
+
+### Removed
+
+- The hand-written pages in `site/`: the sample content is now in `content/`.
 
 ## [0.2.0] - 2026-12-17
 
@@ -51,6 +76,7 @@ early development: anything may change between them.
 - Automatic releases: merging a new version heading in `CHANGELOG.md` tags it and
   publishes a GitHub release.
 
-[unreleased]: https://github.com/markdwashburn/neighborhood-website/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/markdwashburn/neighborhood-website/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/markdwashburn/neighborhood-website/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/markdwashburn/neighborhood-website/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/markdwashburn/neighborhood-website/releases/tag/v0.1.0

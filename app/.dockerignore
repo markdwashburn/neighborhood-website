@@ -1,0 +1,7 @@
+# Send only what the build needs. Tests (*_test.go) come along but aren't part of
+# the compiled program.
+*
+!*.go
+!go.mod
+!static/
+!templates/

@@ -1,0 +1,67 @@
+{{define "main" -}}
+  <main id="main">
+    <section id="about" class="wrap hero{{if not .Photo}} no-photo{{end}}">
+      <div>
+        <h1>{{.SiteName}}</h1>
+        {{- with .Tagline}}
+        <p class="lead">{{.}}</p>
+        {{- end}}
+        {{- range .Intro}}
+        <p>{{.}}</p>
+        {{- end}}
+      </div>
+      {{- with .Photo}}
+      <figure>
+        <img src="/images/{{.File}}" width="{{.Width}}" height="{{.Height}}" alt="{{.Alt}}">
+        {{- with .Caption}}
+        <figcaption>{{.}}</figcaption>
+        {{- end}}
+      </figure>
+      {{- end}}
+    </section>
+    {{- if or .Upcoming .RecentNews}}
+
+    <div class="band">
+      <div class="wrap columns">
+        {{- with .Upcoming}}
+        <section id="events" aria-labelledby="events-heading">
+          <h2 id="events-heading">Upcoming events</h2>
+          <ul class="list events">
+            {{- range .}}
+            <li>
+              <time class="date" datetime="{{.DateTime}}"><span>{{.Month}}</span> {{.Day}}{{with .Year}} <span class="year">{{.}}</span>{{end}}</time>
+              <div>
+                <h3>{{.Title}}</h3>
+                <p class="meta">{{.Meta}}</p>
+              </div>
+            </li>
+            {{- end}}
+          </ul>
+          {{- if $.Calendar}}
+          <p><a href="/calendar.ics">Subscribe to the calendar</a></p>
+          {{- end}}
+        </section>
+        {{- end}}
+        {{- with .RecentNews}}
+        <section id="news" aria-labelledby="news-heading">
+          <h2 id="news-heading">Recent news</h2>
+          <ul class="list news">
+            {{- range .}}
+            <li>
+              <article>
+                <p class="meta"><time datetime="{{.DateTime}}">{{.Display}}</time></p>
+                <h3>{{.Title}}</h3>
+                {{- with .Summary}}
+                <p>{{.}}</p>
+                {{- end}}
+              </article>
+            </li>
+            {{- end}}
+          </ul>
+        </section>
+        {{- end}}
+      </div>
+    </div>
+    {{- end}}
+  </main>
+{{- end}}
