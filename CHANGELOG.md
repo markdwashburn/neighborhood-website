@@ -12,6 +12,9 @@ early development: anything may change between them.
 - The site's content is kept in a database (SQLite, in the new `data` volume), with
   each item's earlier versions kept as history. This prepares for editing the content
   in the browser.
+- An editor at its own address (`edit.` in front of the site's name), where people
+  sign in with a password and an authenticator app. It has no editing yet. Admins are
+  added with the new `create-admin` command, which prints a one-time sign-up link.
 - New commands: `import` and `export` (the content, as a content folder), `backup`
   and `restore` (the database and images), and `check`. README.md has the command
   lines.
@@ -24,6 +27,13 @@ early development: anything may change between them.
 - Checking a content folder is now `render check` in place of the `-check` flag.
 - Building the page builder's image downloads Go libraries (checked against
   `app/go.sum`); it used to need no downloads beyond the base images.
+- The `render` service is now `app` and stays running, as the editor. Commands are
+  given to `app` (`docker compose run --rm app backup`), and building the pages again
+  is `docker compose run --rm app render`.
+- Restoring a backup now needs the editor stopped first, and refuses to run otherwise;
+  README.md has the steps.
+- A new `keys` volume holds the editor's encryption key. `docker compose down -v`
+  deletes it too.
 - The license is now the PolyForm Noncommercial License 1.0.0: commercial use isn't
   allowed, and shared copies must include the license and a credit to this project.
 

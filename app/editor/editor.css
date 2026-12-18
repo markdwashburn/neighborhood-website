@@ -1,0 +1,38 @@
+/* The editor's pages. Adds to the site's style.css: forms and messages. */
+.editor { padding-block: 2.5rem; }
+.editor h1 { font-size: 2rem; }
+.editor h2 { margin: 2rem 0 0.75rem; font-size: 1.35rem; }
+.editor form p { margin: 0 0 1.25rem; }
+.editor label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
+.editor input {
+  display: block;
+  width: 100%;
+  max-width: 24rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.editor input + .meta { display: block; margin-top: 0.25rem; }
+.editor button {
+  padding: 0.6rem 1.25rem;
+  border: 1px solid var(--brand);
+  border-radius: 0.375rem;
+  background: var(--brand);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.editor button.quiet { background: transparent; color: var(--brand); }
+.problem {
+  padding: 0.75rem 1rem;
+  border-left: 0.25rem solid var(--brand);
+  background: var(--surface);
+  font-weight: 600;
+}
+.qr { border: 0.75rem solid #fff; }
+.key, .codes code { font-size: 1.1rem; letter-spacing: 0.05em; overflow-wrap: anywhere; }
+.codes { columns: 2; max-width: 24rem; padding-left: 1.25rem; }

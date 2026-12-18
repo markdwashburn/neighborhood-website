@@ -1,0 +1,26 @@
+{{define "main" -}}
+    <p>Welcome, {{.Enrollee.Name}}. Set up your sign-in for {{.Enrollee.Email}} in two steps.</p>
+    <form method="post" action="/enroll/{{.Token}}">
+      <h2>1. Choose a password</h2>
+      <p>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" required minlength="{{.MinPassword}}" maxlength="{{.MaxPassword}}" aria-describedby="password-help">
+        <span id="password-help" class="meta">At least {{.MinPassword}} characters. A few unrelated words work well.</span>
+      </p>
+      <p>
+        <label for="confirm">Confirm password</label>
+        <input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+      </p>
+
+      <h2>2. Set up an authenticator app</h2>
+      <p>An authenticator app on your phone shows a new six-digit code every 30 seconds. Signing in needs your password and that code. In the app, add an account and scan this QR code:</p>
+      <p><img class="qr" src="{{.QR}}" width="240" height="240" alt="QR code for your authenticator app. If you can't scan it, type the key below into the app."></p>
+      <p>Or type this key into the app: <code class="key">{{.Secret}}</code></p>
+      <p>
+        <label for="code">Six-digit code from the app</label>
+        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="code-help">
+        <span id="code-help" class="meta">This confirms the app is set up. The code changes every 30 seconds.</span>
+      </p>
+      <p><button type="submit">Finish</button></p>
+    </form>
+{{- end}}

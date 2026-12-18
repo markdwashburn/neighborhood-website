@@ -1,0 +1,8 @@
+{{define "main" -}}
+    <p>{{.Message}}</p>
+    {{- if .User}}
+    <p><a href="/">Go to the editor's start page</a></p>
+    {{- else}}
+    <p><a href="/login">Go to sign in</a></p>
+    {{- end}}
+{{- end}}

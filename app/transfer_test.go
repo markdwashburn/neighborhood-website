@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -304,4 +305,28 @@ func TestIsTerminal(t *testing.T) {
 	if isTerminal(file) {
 		t.Error("isTerminal(a file) = true, want false")
 	}
+}
+
+// TestLockData: a restore's lock is refused while an editor holds the data
+// folder, and given once the editor has stopped.
+func TestLockData(t *testing.T) {
+	dir := t.TempDir()
+	stopEditor, err := lockData(dir, false)
+	if err != nil {
+		t.Fatalf("lockData(shared) error = %v", err)
+	}
+	second, err := lockData(dir, false)
+	if err != nil {
+		t.Fatalf("a second shared lock: error = %v", err)
+	}
+	second()
+	if _, err := lockData(dir, true); !errors.Is(err, errDataInUse) {
+		t.Errorf("lockData(exclusive) while an editor runs: error = %v, want errDataInUse", err)
+	}
+	stopEditor()
+	unlock, err := lockData(dir, true)
+	if err != nil {
+		t.Fatalf("lockData(exclusive) after the editor stopped: error = %v", err)
+	}
+	unlock()
 }

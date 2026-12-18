@@ -9,6 +9,12 @@
 //
 // Other commands:
 //
+//	render serve     build the site, then stay running as the editor, where
+//	                 people sign in (-listen, -url, -keys)
+//	render create-admin -email sam@example.org -name "Sam Example"
+//	                 add an admin and print their one-time enrollment link;
+//	                 with -reset, start an existing admin's sign-in over
+//	render health    check that the running editor answers (for Docker)
 //	render check     only check the content folder; change nothing
 //	render import    replace the site's content with the content folder's
 //	render export    write the site's content, as a content folder, to a tar archive
@@ -29,9 +35,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata" // time zone data built in, so the program doesn't need the image's
 )
@@ -82,6 +93,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 	contentDir := flags.String("content", "/content", "folder with content.json and images/")
 	dataDir := flags.String("data", "/data", "folder that holds the database and the images")
 	outDir := flags.String("out", "/out", "folder to write the site to; its contents are replaced")
+	keysDir := flags.String("keys", "/keys", "folder that holds the editor's encryption key")
+	listen := flags.String("listen", ":8081", "address the editor listens on")
+	editorURL := flags.String("url", envOr("EDITOR_URL", "http://edit.localhost:8080"), "the editor's address, as people type it")
+	email := flags.String("email", "", "create-admin: the new admin's email address")
+	name := flags.String("name", "", "create-admin: the new admin's name")
+	reset := flags.Bool("reset", false, "create-admin: remove an existing admin's password, authenticator and recovery codes, and print a new link")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -93,15 +110,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 	case "check":
 		return check(*contentDir, log)
 	case "restore":
+		// Replacing the database under a running editor would lose what it writes.
+		unlock, err := lockData(*dataDir, true)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		c, err := Restore(ctx, *dataDir, stdin)
 		if err != nil {
 			return err
 		}
 		say(log, "restored: %s\n", c.SiteName)
 		return nil
-	case "render", "import", "export", "backup":
+	case "health":
+		return health(ctx, *listen)
+	case "render", "serve", "create-admin", "import", "export", "backup":
 	default:
-		return fmt.Errorf("unknown command %q: use render, check, import, export, backup or restore", cmd)
+		return fmt.Errorf("unknown command %q: use render, serve, create-admin, check, import, export, backup or restore", cmd)
 	}
 
 	// The remaining commands all work on the open database. Only render and import
@@ -140,8 +165,98 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 		return Export(c, stdout, now)
 	case "backup":
 		return Backup(ctx, st, data, stdout, now)
+	case "create-admin":
+		link, err := Invite(ctx, st, *email, *name, RoleAdmin, *reset, *editorURL, now)
+		if err != nil {
+			return err
+		}
+		say(log, "The admin sets up their sign-in at this link, which works once, within %.0f minutes:\n", enrollmentFor.Minutes())
+		_, err = fmt.Fprintln(stdout, link)
+		return err
 	}
-	return writeSite(ctx, st, data, *contentDir, *outDir, now, log)
+	if cmd == "serve" { // a wrong address should stop the start before anything is written
+		if _, _, err := editorAddress(*editorURL); err != nil {
+			return err
+		}
+	}
+	if err := writeSite(ctx, st, data, *contentDir, *outDir, now, log); err != nil || cmd == "render" {
+		return err
+	}
+	// Held for as long as the editor runs, so that a restore waits its turn.
+	unlock, err := lockData(*dataDir, false)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return serve(ctx, st, *keysDir, *listen, *editorURL, log)
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// serve runs the editor until the program is told to stop (Docker sends SIGTERM),
+// then lets requests in progress finish.
+func serve(ctx context.Context, st *Store, keysDir, listen, editorURL string, log io.Writer) error {
+	sealer, err := OpenSealer(keysDir)
+	if err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewJSONHandler(log, nil))
+	editor, err := NewServer(st, sealer, editorURL, logger)
+	if err != nil {
+		return err
+	}
+	// The limits keep a slow or stuck connection from holding the server up.
+	srv := &http.Server{
+		Addr:              listen,
+		Handler:           editor.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	stopped := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		stopped <- srv.Shutdown(wait)
+	}()
+	logger.InfoContext(ctx, "editor listening", "address", listen, "url", editorURL)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("editor: %w", err)
+	}
+	return <-stopped
+}
+
+// health asks the editor running in this container whether it answers.
+func health(ctx context.Context, listen string) error {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return fmt.Errorf("health: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/health", nil)
+	if err != nil {
+		return fmt.Errorf("health: %w", err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("health: %w", err)
+	}
+	_ = res.Body.Close() // only the status matters
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("health: the editor answered %s", res.Status)
+	}
+	return nil
 }
 
 // check reads and checks a content folder without changing anything.
