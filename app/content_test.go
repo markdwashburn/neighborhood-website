@@ -99,6 +99,13 @@ func TestLoadRejects(t *testing.T) {
 				"events": [{"title": "E", "start": "2027-01-07T19:00", "end": "2027-01-07T18:00"}]}`,
 			want: "after start",
 		},
+		{
+			name: "duplicate event",
+			json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+				"events": [{"title": "E", "start": "2027-01-07T19:00"}, {"title": "F", "start": "2027-01-07T19:00"},
+				{"title": "E", "start": "2027-01-07T19:00"}]}`,
+			want: "events[2]: same title and start as events[0]",
+		},
 		{name: "bad news date", json: `{"schemaVersion": 1, "siteName": "A", "news": [{"title": "N", "date": "12/10/2026"}]}`, want: "news[0].date"},
 		{name: "photo without alt", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png"}}`, files: onePNG, want: "photo.alt: required"},
 		{name: "photo path", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "../content.json", "alt": "x"}}`, want: "plain file name"},

@@ -201,6 +201,7 @@ func (c *Content) checkEvents(k *checker, zone *time.Location) {
 		k.fail("siteUrl", "required when there are events (it makes each calendar entry's ID unique)")
 	}
 	k.count("events", len(c.Events))
+	seen := map[string]int{} // each event's calendar ID, and where it first appeared
 	for i := range c.Events {
 		e := &c.Events[i]
 		k.text(item("events", i, "title"), e.Title, maxShortText, required)
@@ -212,6 +213,16 @@ func (c *Content) checkEvents(k *checker, zone *time.Location) {
 		e.EndTime = k.localTime(item("events", i, "end"), e.End, zone, optional)
 		if !e.StartTime.IsZero() && !e.EndTime.IsZero() && !e.EndTime.After(e.StartTime) {
 			k.fail(item("events", i, "end"), "must be after start")
+		}
+		// Two events with the same title and start would get the same calendar ID,
+		// and calendar apps would show only one of them.
+		if !e.StartTime.IsZero() {
+			id := eventID(*e)
+			if first, ok := seen[id]; ok {
+				k.fail(item("events", i, ""), fmt.Sprintf("same title and start as events[%d]", first))
+			} else {
+				seen[id] = i
+			}
 		}
 	}
 }
