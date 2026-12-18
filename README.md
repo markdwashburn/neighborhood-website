@@ -123,30 +123,31 @@ the sample content in `content/`, and one from `tests/content-minimal/`, which h
 only the required content, to check that sections without content are left out
 cleanly.
 
+The commands below set `COMPOSE_FILE`, which tells Docker Compose to use the site's
+file together with the test file. The parentheses keep that setting to these commands.
+
 First download the test tools and build the site (needs the internet):
 
 ```sh
-docker compose -f compose.yaml -f tests/compose.yaml pull --ignore-buildable
-docker compose -f compose.yaml -f tests/compose.yaml build --pull
+(
+  export COMPOSE_FILE=compose.yaml:tests/compose.yaml
+  docker compose pull --ignore-buildable && docker compose build --pull
+)
 ```
 
 Then run the tests (offline):
 
 ```sh
-docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never go &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never go-lint &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never html &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never links-minimal &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflows &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never workflow-security &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never dockerfiles &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never http &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y &&
-  docker compose -f compose.yaml -f tests/compose.yaml run --rm --pull never a11y-minimal
+(
+  export COMPOSE_FILE=compose.yaml:tests/compose.yaml
+  for test in go go-lint html links links-minimal workflows workflow-security \
+      dockerfiles http a11y a11y-minimal; do
+    docker compose run --rm --pull never "$test" || { echo "FAILED: $test"; exit 1; }
+  done
+)
 ```
 
-The command prints a summary and exits with an error if any test fails. The tests
+It stops at the first test that fails, names it, and exits with an error. The tests
 run their own copy of the site, separate from one started with `docker compose up`,
 and never download anything. The test containers run as an unprivileged user, so
 `app/`, `content/` and `tests/` must be readable by other users (the default for a
