@@ -108,7 +108,11 @@ nav a[aria-current="page"] { color: var(--brand); }
   gap: 3rem;
 }
 .events li { display: flex; align-items: flex-start; gap: 1rem; }
-.news li + li { padding-top: 1.25rem; border-top: var(--rule); }
+.news > li + li { padding-top: 1.25rem; border-top: var(--rule); }
+/* A news item's formatted text: paragraphs, lists and subheadings. */
+.text p, .text ul, .text ol { margin: 0.75rem 0 0; }
+.text ul, .text ol { padding-left: 1.25rem; }
+.text h4 { margin: 1rem 0 0; font-family: var(--serif); font-size: 1.05rem; }
 .news .meta { margin: 0 0 0.25rem; }
 
 /* A small calendar page: the month (in a span) over the day. */

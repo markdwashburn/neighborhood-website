@@ -43,8 +43,8 @@ func (s site) mustRun(content string, stdin []byte, args ...string) []byte {
 }
 
 const (
-	oakJSON   = `{"schemaVersion": 1, "siteName": "Oak Street", "news": [{"date": "2026-01-05", "title": "Oak news"}]}`
-	mapleJSON = `{"schemaVersion": 1, "siteName": "Maple Hill", "siteUrl": "https://example.org", "timeZone": "America/New_York", "photo": {"file": "hill.png", "alt": "A hill"},
+	oakJSON   = `{"schemaVersion": 2, "siteName": "Oak Street", "news": [{"date": "2026-01-05", "title": "Oak news"}]}`
+	mapleJSON = `{"schemaVersion": 2, "siteName": "Maple Hill", "siteUrl": "https://example.org", "timeZone": "America/New_York", "photo": {"file": "hill.png", "alt": "A hill"},
 		"events": [{"title": "Cleanup", "start": "2030-05-01T10:00"}]}`
 )
 
@@ -52,7 +52,7 @@ const (
 // and fails on content with a problem.
 func TestRunCheck(t *testing.T) {
 	s := newSite(t)
-	good := writeContent(t, `{"schemaVersion": 1, "siteName": "A"}`, nil).Name()
+	good := writeContent(t, `{"schemaVersion": 2, "siteName": "A"}`, nil).Name()
 	s.mustRun(good, nil, "check")
 	for _, dir := range []string{s.data, s.out} {
 		entries, err := os.ReadDir(dir)
@@ -64,7 +64,7 @@ func TestRunCheck(t *testing.T) {
 		}
 	}
 
-	bad := writeContent(t, `{"schemaVersion": 1, "siteName": ""}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 2, "siteName": ""}`, nil).Name()
 	if _, err := s.run(bad, nil, "check"); err == nil || !strings.Contains(err.Error(), "siteName") {
 		t.Errorf("check on bad content: error = %v, want one about siteName", err)
 	}
@@ -103,7 +103,7 @@ func TestRunFirstStartFails(t *testing.T) {
 	if _, err := s.run(filepath.Join(t.TempDir(), "missing"), nil); err == nil || !strings.Contains(err.Error(), "no content folder") {
 		t.Errorf("first start without a content folder: error = %v, want one saying there's no content folder", err)
 	}
-	bad := writeContent(t, `{"schemaVersion": 1, "siteName": ""}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 2, "siteName": ""}`, nil).Name()
 	if _, err := s.run(bad, nil); err == nil || !strings.Contains(err.Error(), "siteName") {
 		t.Errorf("first start with bad content: error = %v, want one about siteName", err)
 	}
@@ -128,7 +128,7 @@ func TestRunImport(t *testing.T) {
 		t.Error("the imported photo isn't on the site")
 	}
 
-	bad := writeContent(t, `{"schemaVersion": 1, "siteName": "Bad", "tagline": " x"}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 2, "siteName": "Bad", "tagline": " x"}`, nil).Name()
 	if _, err := s.run(bad, nil, "import"); err == nil {
 		t.Error("import of bad content: error = nil")
 	}

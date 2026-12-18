@@ -39,7 +39,7 @@ func TestStoreKeepsHistory(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	for _, src := range []string{oakJSON, `{"schemaVersion": 1, "siteName": "Maple Hill"}`} {
+	for _, src := range []string{oakJSON, `{"schemaVersion": 2, "siteName": "Maple Hill"}`} {
 		if err := st.ReplaceContent(ctx, mustParse(t, src), now); err != nil {
 			t.Fatalf("ReplaceContent() error = %v", err)
 		}
@@ -299,5 +299,44 @@ func TestStoreBadFormatNumber(t *testing.T) {
 		if _, err := openStoreFile(ctx, file, untrusted); err == nil || !strings.Contains(err.Error(), "not one this app made") {
 			t.Errorf("openStoreFile(untrusted = %v) error = %v, want one saying the app didn't make it", untrusted, err)
 		}
+	}
+}
+
+// TestIntroMigration: a database from before editing kept the introduction as a
+// list of paragraphs; the upgrade turns it into one text.
+func TestIntroMigration(t *testing.T) {
+	ctx := context.Background()
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := migrate(ctx, db, 2); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO items (id, kind) VALUES (1, 'site'), (2, 'news');
+		INSERT INTO versions (id, item_id, data, created_at) VALUES
+			(1, 1, '{"siteName":"A","intro":["One \"quoted\".","Two."]}', '2026-12-18T12:00:00Z'),
+			(2, 1, '{"siteName":"B"}', '2026-12-18T12:00:00Z'),
+			(3, 2, '{"date":"2026-12-10","title":"T"}', '2026-12-18T12:00:00Z');
+		UPDATE items SET published_version = 1 WHERE id = 1;
+		UPDATE items SET published_version = 3 WHERE id = 2;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db, len(migrationNames())); err != nil {
+		t.Fatalf("migrate() error = %v", err)
+	}
+	c, err := publishedContent(ctx, db)
+	if err != nil {
+		t.Fatalf("content after the upgrade: error = %v", err)
+	}
+	if c.Intro != "One \"quoted\".\n\nTwo." {
+		t.Errorf("after the upgrade: intro %q, error %v; want the two paragraphs with an empty line between", c.Intro, err)
+	}
+	var untouched string
+	if err := db.QueryRowContext(ctx, `SELECT data FROM versions WHERE id = 2`).Scan(&untouched); err != nil || untouched != `{"siteName":"B"}` {
+		t.Errorf("a version without an introduction became %q (%v)", untouched, err)
 	}
 }

@@ -1,6 +1,39 @@
 {{define "main" -}}
+    <p>Changes are saved as drafts first. Nothing appears on the site until you publish it.</p>
+
+    <h2>General text</h2>
+    {{- with .SiteItem}}
+    <ul class="items">
+      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.Status}}</span></li>
+    </ul>
+    {{- end}}
+
+    <h2>Events</h2>
+    {{- if .Events}}
+    <ul class="items">
+      {{- range .Events}}
+      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.When}} · {{.Status}}</span></li>
+      {{- end}}
+    </ul>
+    {{- else}}
+    <p>No events yet.</p>
+    {{- end}}
+    <p><a href="/new/event">Add an event</a></p>
+
+    <h2>News</h2>
+    {{- if .News}}
+    <ul class="items">
+      {{- range .News}}
+      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.When}} · {{.Status}}</span></li>
+      {{- end}}
+    </ul>
+    {{- else}}
+    <p>No news yet.</p>
+    {{- end}}
+    <p><a href="/new/news">Add a news item</a></p>
+
+    <h2>Your account</h2>
     <p>You're signed in as {{.User.Name}} ({{.User.Email}}), with the role "{{.User.Role}}".</p>
-    <p>Editing the site's content comes in a later version.</p>
     <form method="post" action="/logout">
       <p><button type="submit">Sign out</button></p>
     </form>

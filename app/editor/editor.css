@@ -1,11 +1,17 @@
-/* The editor's pages. Adds to the site's style.css: forms and messages. */
-.editor { padding-block: 2.5rem; }
+/* The editor's pages. Adds to the site's style.css, which the editor also loads so
+   that it shares the site's colors and type: forms, messages and lists. */
+.editor {
+  padding-block: 2.5rem;
+  --error: light-dark(#b3261e, #ffb4ab);
+  --error-bg: light-dark(#fdecea, #3a1512);
+}
 .editor h1 { font-size: 2rem; }
 .editor h2 { margin: 2rem 0 0.75rem; font-size: 1.35rem; }
 .editor form p { margin: 0 0 1.25rem; }
 .editor label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
-.editor input {
+.editor input, .editor textarea {
   display: block;
+  box-sizing: border-box; /* so the padding doesn't push it past a narrow screen */
   width: 100%;
   max-width: 24rem;
   padding: 0.6rem 0.75rem;
@@ -15,7 +21,26 @@
   color: var(--text);
   font: inherit;
 }
-.editor input + .meta { display: block; margin-top: 0.25rem; }
+.editor textarea { max-width: 44rem; line-height: 1.5; }
+.editor input[type="hidden"] { display: none; }
+.editor form .meta, .field-problem { display: block; margin-top: 0.25rem; }
+.editor label .meta, .editor button + .meta { display: inline; font-weight: 400; }
+.field-problem { color: var(--error); font-weight: 600; }
+.field-problem::before { content: "⚠ "; }
+.editor [aria-invalid="true"] { border: 2px solid var(--error); background: var(--error-bg); }
+.problem-list { max-width: 44rem; margin: 0 0 1.5rem; padding-left: 1.25rem; }
+.problem-list a { color: var(--error); font-weight: 600; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.items { padding-left: 1.25rem; }
+.items li { margin-bottom: 0.5rem; }
+.items .meta { display: block; }
+/* Links that stand alone get a taller area to tap. */
+.items a, .problem-list a, .editor p > a:only-child { display: inline-block; padding-block: 0.25rem; }
+.preview { max-width: 44rem; padding: 0.25rem 1rem; border: var(--rule); border-radius: 0.375rem; }
+.versions > li { margin-bottom: 1.5rem; padding-bottom: 0.5rem; border-bottom: var(--rule); }
+.versions dt { font-weight: 600; }
+.versions dd { margin: 0 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mark { font-weight: 600; }
 .editor button {
   padding: 0.6rem 1.25rem;
   border: 1px solid var(--brand);
@@ -27,12 +52,14 @@
   cursor: pointer;
 }
 .editor button.quiet { background: transparent; color: var(--brand); }
-.problem {
+.problem, .notice {
+  max-width: 44rem;
   padding: 0.75rem 1rem;
   border-left: 0.25rem solid var(--brand);
   background: var(--surface);
   font-weight: 600;
 }
+.problem { border-left-color: var(--error); background: var(--error-bg); color: var(--error); }
 .qr { border: 0.75rem solid #fff; }
 .key, .codes code { font-size: 1.1rem; letter-spacing: 0.05em; overflow-wrap: anywhere; }
 .codes { columns: 2; max-width: 24rem; padding-left: 1.25rem; }

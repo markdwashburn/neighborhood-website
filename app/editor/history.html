@@ -1,0 +1,22 @@
+{{define "main" -}}
+    <p>Every saved version of this item, newest first. Copying one makes it the item's draft; the site doesn't change until you publish that draft.</p>
+    <ol class="versions" reversed>
+      {{- range .Versions}}
+      <li>
+        <p><strong>{{.SavedAt}}</strong>{{with .SavedBy}} by {{.}}{{else}} (from a content folder){{end}}{{range .Marks}} · <span class="mark">{{.}}</span>{{end}}</p>
+        <dl>
+          {{- range .Fields}}
+          <dt>{{.Label}}</dt>
+          <dd>{{.Value}}</dd>
+          {{- end}}
+        </dl>
+        <form method="post" action="/items/{{$.Item.ID}}/history">
+          <input type="hidden" name="version" value="{{.ID}}">
+          <input type="hidden" name="base" value="{{$.Item.Current}}">
+          <p><button type="submit" class="quiet">Copy this version into the draft</button></p>
+        </form>
+      </li>
+      {{- end}}
+    </ol>
+    <p><a href="/items/{{.Item.ID}}">Back to this item</a></p>
+{{- end}}

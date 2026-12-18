@@ -249,7 +249,7 @@ func (s *Store) ReplaceContent(ctx context.Context, c *Content, now time.Time) e
 		return fmt.Errorf("database: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // does nothing once Commit has succeeded
-	if err := replaceContent(ctx, tx, c, now.UTC().Format(time.RFC3339)); err != nil {
+	if err := replaceContent(ctx, tx, c, now); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -258,7 +258,7 @@ func (s *Store) ReplaceContent(ctx context.Context, c *Content, now time.Time) e
 	return nil
 }
 
-func replaceContent(ctx context.Context, tx *sql.Tx, c *Content, now string) error {
+func replaceContent(ctx context.Context, tx *sql.Tx, c *Content, now time.Time) error {
 	var siteID int64
 	err := tx.QueryRowContext(ctx, "SELECT id FROM items WHERE kind = ?", kindSite).Scan(&siteID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -275,6 +275,11 @@ func replaceContent(ctx context.Context, tx *sql.Tx, c *Content, now string) err
 	_, err = tx.ExecContext(ctx,
 		"UPDATE items SET published_version = NULL WHERE kind IN (?, ?)", kindEvent, kindNews)
 	if err != nil {
+		return err
+	}
+	// Drafts were written against the content being replaced: drop them, so the
+	// editor shows exactly what was imported.
+	if _, err := tx.ExecContext(ctx, "UPDATE items SET draft_version = NULL"); err != nil {
 		return err
 	}
 	for _, e := range c.Events {
@@ -299,7 +304,7 @@ func insertItem(ctx context.Context, tx *sql.Tx, kind string) (int64, error) {
 }
 
 // publishNew adds an item and publishes fields as its first version.
-func publishNew(ctx context.Context, tx *sql.Tx, kind string, fields any, now string) error {
+func publishNew(ctx context.Context, tx *sql.Tx, kind string, fields any, now time.Time) error {
 	id, err := insertItem(ctx, tx, kind)
 	if err != nil {
 		return err
@@ -308,17 +313,8 @@ func publishNew(ctx context.Context, tx *sql.Tx, kind string, fields any, now st
 }
 
 // publish saves fields as a new version of an item and makes it the one on the site.
-func publish(ctx context.Context, tx *sql.Tx, itemID int64, fields any, now string) error {
-	data, err := json.Marshal(fields)
-	if err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx,
-		"INSERT INTO versions (item_id, data, created_at) VALUES (?, ?, ?)", itemID, string(data), now)
-	if err != nil {
-		return err
-	}
-	versionID, err := res.LastInsertId()
+func publish(ctx context.Context, tx *sql.Tx, itemID int64, fields any, now time.Time) error {
+	versionID, err := addVersion(ctx, tx, itemID, fields, 0, now)
 	if err != nil {
 		return err
 	}
@@ -326,11 +322,82 @@ func publish(ctx context.Context, tx *sql.Tx, itemID int64, fields any, now stri
 	return err
 }
 
+// addVersion saves fields as a new version of an item and returns the version's
+// ID. author is the person who saved it, or 0 for content from a content folder.
+func addVersion(ctx context.Context, tx *sql.Tx, itemID int64, fields any, author int64, now time.Time) (int64, error) {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx,
+		"INSERT INTO versions (item_id, data, created_at, author_id) VALUES (?, ?, ?, NULLIF(?, 0))",
+		itemID, string(data), stamp(now), author)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SiteInfo returns the two things about the site that the editor's pages need all
+// the time: its name ("Site" if there's no content yet) and its time zone (nil if
+// it has none). It reads just those, not the whole content.
+func (s *Store) SiteInfo(ctx context.Context) (name string, zone *time.Location) {
+	var zoneName string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(v.data ->> '$.siteName', ''), COALESCE(v.data ->> '$.timeZone', '')
+		FROM items i JOIN versions v ON v.id = i.published_version
+		WHERE i.kind = ?`, kindSite).Scan(&name, &zoneName)
+	if err != nil || name == "" {
+		name = "Site"
+	}
+	if zoneName != "" {
+		zone, _ = time.LoadLocation(zoneName) // checked when it was saved; nil if it's wrong anyway
+	}
+	return name, zone
+}
+
+// row is one row of a query's result, ready to be read.
+type row interface{ Scan(dest ...any) error }
+
+// queryAll runs a query and reads every row with scan.
+func queryAll[T any](ctx context.Context, q queryer, scan func(row) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // read-only: closing can't lose data
+	var all []T
+	for rows.Next() {
+		one, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, one)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	return all, nil
+}
+
 // Content returns the site's content: the published version of every item, checked
 // again the same way as content read from a content folder. It doesn't read the
 // photo's file; Photo.ReadFile does that.
 func (s *Store) Content(ctx context.Context) (*Content, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	return publishedContent(ctx, s.db)
+}
+
+// queryer is a database or a change in progress (a transaction): either can be
+// asked for rows.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// publishedContent reads the site's content as q sees it. Inside a change in
+// progress, that's the site as it would be once the change is kept.
+func publishedContent(ctx context.Context, q queryer) (*Content, error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT i.kind, v.data
 		FROM items i JOIN versions v ON v.id = i.published_version
 		ORDER BY i.id`)

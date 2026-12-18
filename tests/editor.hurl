@@ -64,6 +64,46 @@ password: not a real password
 code: 000000
 HTTP 403
 
+# The content pages send a visitor who isn't signed in to the sign-in page, and
+# show them nothing.
+GET {{editor}}/items/1
+HTTP 303
+Location: /login
+[Asserts]
+body not contains "Maple Hill"
+
+GET {{editor}}/items/1/history
+HTTP 303
+Location: /login
+
+GET {{editor}}/new/event
+HTTP 303
+Location: /login
+
+# Nor can they change anything.
+POST {{editor}}/items/1
+Sec-Fetch-Site: same-origin
+[FormParams]
+base: 1
+action: publish
+siteName: Changed by a stranger
+HTTP 401
+
+POST {{editor}}/new/news
+Sec-Fetch-Site: same-origin
+[FormParams]
+action: publish
+title: Posted by a stranger
+date: 2026-12-10
+HTTP 401
+
+# A form larger than the editor accepts is turned away by the web server.
+POST {{editor}}/login
+Sec-Fetch-Site: same-origin
+Content-Type: application/x-www-form-urlencoded
+file,oversized-form.txt;
+HTTP 413
+
 # A made-up sign-up link.
 GET {{editor}}/enroll/not-a-real-link
 HTTP 404

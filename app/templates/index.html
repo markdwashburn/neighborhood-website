@@ -6,8 +6,8 @@
         {{- with .Tagline}}
         <p class="lead">{{.}}</p>
         {{- end}}
-        {{- range .Intro}}
-        <p>{{.}}</p>
+        {{- with .IntroHTML}}
+        {{.}}
         {{- end}}
       </div>
       {{- with .Photo}}
@@ -52,7 +52,9 @@
                 <p class="meta"><time datetime="{{.DateTime}}">{{.Display}}</time></p>
                 <h3>{{.Title}}</h3>
                 {{- with .Summary}}
-                <p>{{.}}</p>
+                <div class="text">
+                {{.}}
+                </div>
                 {{- end}}
               </article>
             </li>

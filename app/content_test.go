@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadMinimal(t *testing.T) {
-	c, err := Load(writeContent(t, `{"schemaVersion": 1, "siteName": "Maple Hill"}`, nil))
+	c, err := Load(writeContent(t, `{"schemaVersion": 2, "siteName": "Maple Hill"}`, nil))
 	if err != nil {
 		t.Fatalf("Load() error = %v, want nil", err)
 	}
@@ -22,11 +22,11 @@ func TestLoadMinimal(t *testing.T) {
 
 func TestLoadFull(t *testing.T) {
 	root := writeContent(t, `{
-		"schemaVersion": 1,
+		"schemaVersion": 2,
 		"siteName": "Maple Hill Neighborhood",
 		"organizationName": "Maple Hill Neighborhood Association",
 		"tagline": "Good neighbors, one block at a time",
-		"intro": ["First paragraph."],
+		"intro": "First paragraph.",
 		"siteUrl": "https://example.org",
 		"timeZone": "America/New_York",
 		"photo": {"file": "hero.png", "alt": "A street", "credit": {"text": "Photo: someone", "url": "https://example.org/photo"}},
@@ -58,74 +58,76 @@ func TestLoadRejects(t *testing.T) {
 		want  string
 	}{
 		{name: "not JSON", json: `{`, want: "content.json"},
-		{name: "unknown field", json: `{"schemaVersion": 1, "siteName": "A", "taglin": "x"}`, want: `unknown field "taglin"`},
-		{name: "extra data", json: `{"schemaVersion": 1, "siteName": "A"} {}`, want: "extra data"},
-		{name: "wrong schema version", json: `{"schemaVersion": 2, "siteName": "A"}`, want: "schemaVersion"},
+		{name: "unknown field", json: `{"schemaVersion": 2, "siteName": "A", "taglin": "x"}`, want: `unknown field "taglin"`},
+		{name: "extra data", json: `{"schemaVersion": 2, "siteName": "A"} {}`, want: "extra data"},
+		{name: "wrong schema version", json: `{"schemaVersion": 1, "siteName": "A"}`, want: "schemaVersion"},
 		{name: "missing schema version", json: `{"siteName": "A"}`, want: "schemaVersion"},
-		{name: "missing site name", json: `{"schemaVersion": 1}`, want: "siteName: required"},
-		{name: "control character", json: `{"schemaVersion": 1, "siteName": "A\u0007B"}`, want: "control character"},
-		{name: "line break", json: `{"schemaVersion": 1, "siteName": "A\nB"}`, want: "control character"},
-		{name: "too long", json: `{"schemaVersion": 1, "siteName": "` + strings.Repeat("a", 151) + `"}`, want: "longer than 150"},
-		{name: "spaces around", json: `{"schemaVersion": 1, "siteName": " A"}`, want: "spaces"},
-		{name: "javascript link", json: `{"schemaVersion": 1, "siteName": "A", "social": {"facebook": "javascript:alert(1)"}}`, want: "https://"},
-		{name: "http link", json: `{"schemaVersion": 1, "siteName": "A", "social": {"facebook": "http://example.org"}}`, want: "https://"},
-		{name: "relative link", json: `{"schemaVersion": 1, "siteName": "A", "siteUrl": "/about"}`, want: "https://"},
-		{name: "link with user", json: `{"schemaVersion": 1, "siteName": "A", "siteUrl": "https://u:p@example.org"}`, want: "https://"},
-		{name: "empty paragraph", json: `{"schemaVersion": 1, "siteName": "A", "intro": [""]}`, want: "intro[0]: required"},
-		{name: "unknown time zone", json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "Mars/Base"}`, want: "unknown time zone"},
-		{name: "Local time zone", json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "Local"}`, want: "timeZone"},
-		{name: "path as time zone", json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "../../etc/passwd"}`, want: "timeZone"},
+		{name: "missing site name", json: `{"schemaVersion": 2}`, want: "siteName: required"},
+		{name: "control character", json: `{"schemaVersion": 2, "siteName": "A\u0007B"}`, want: "control character"},
+		{name: "line break", json: `{"schemaVersion": 2, "siteName": "A\nB"}`, want: "control character"},
+		{name: "too long", json: `{"schemaVersion": 2, "siteName": "` + strings.Repeat("a", 151) + `"}`, want: "longer than 150"},
+		{name: "spaces around", json: `{"schemaVersion": 2, "siteName": " A"}`, want: "spaces"},
+		{name: "javascript link", json: `{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "javascript:alert(1)"}}`, want: "https://"},
+		{name: "http link", json: `{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "http://example.org"}}`, want: "https://"},
+		{name: "relative link", json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "/about"}`, want: "https://"},
+		{name: "link with user", json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "https://u:p@example.org"}`, want: "https://"},
+		{name: "intro as a list (the old format)", json: `{"schemaVersion": 2, "siteName": "A", "intro": ["One."]}`, want: "intro"},
+		{name: "HTML in the intro", json: `{"schemaVersion": 2, "siteName": "A", "intro": "<b>Hello</b>"}`, want: "intro: HTML isn't supported"},
+		{name: "unsafe link in news", json: `{"schemaVersion": 2, "siteName": "A", "news": [{"date": "2026-12-10", "title": "T", "summary": "[x](javascript:alert(1))"}]}`, want: "news[0].summary: links must start with"},
+		{name: "unknown time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "Mars/Base"}`, want: "unknown time zone"},
+		{name: "Local time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "Local"}`, want: "timeZone"},
+		{name: "path as time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "../../etc/passwd"}`, want: "timeZone"},
 		{
 			name: "events without time zone",
-			json: `{"schemaVersion": 1, "siteName": "A", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "timeZone: required",
 		},
 		{
 			name: "events without site URL",
-			json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC",
+			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "siteUrl: required",
 		},
 		{
 			name: "bad event time",
-			json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "Jan 7 at 7"}]}`,
 			want: "events[0].start",
 		},
 		{
 			name: "end before start",
-			json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00", "end": "2027-01-07T18:00"}]}`,
 			want: "after start",
 		},
 		{
 			name: "duplicate event",
-			json: `{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}, {"title": "F", "start": "2027-01-07T19:00"},
 				{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "events[2]: same title and start as events[0]",
 		},
-		{name: "bad news date", json: `{"schemaVersion": 1, "siteName": "A", "news": [{"title": "N", "date": "12/10/2026"}]}`, want: "news[0].date"},
-		{name: "photo without alt", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png"}}`, files: onePNG, want: "photo.alt: required"},
-		{name: "photo path", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "../content.json", "alt": "x"}}`, want: "plain file name"},
-		{name: "photo SVG", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.svg", "alt": "x"}}`, want: "plain file name"},
-		{name: "photo missing", json: `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`, want: "not found"},
+		{name: "bad news date", json: `{"schemaVersion": 2, "siteName": "A", "news": [{"title": "N", "date": "12/10/2026"}]}`, want: "news[0].date"},
+		{name: "photo without alt", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png"}}`, files: onePNG, want: "photo.alt: required"},
+		{name: "photo path", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "../content.json", "alt": "x"}}`, want: "plain file name"},
+		{name: "photo SVG", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.svg", "alt": "x"}}`, want: "plain file name"},
+		{name: "photo missing", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`, want: "not found"},
 		{
 			name:  "photo not an image",
-			json:  `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.png": []byte("<svg/>")},
 			want:  "not a readable",
 		},
 		{
 			name:  "photo wrong type",
-			json:  `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.jpg", "alt": "x"}}`,
+			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.jpg", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.jpg": pngBytes(t, 1, 1)},
 			want:  "png image",
 		},
 		{
 			name:  "photo too large",
-			json:  `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.png": make([]byte, maxPhotoBytes+1)},
 			want:  "larger than",
 		},
@@ -144,7 +146,7 @@ func TestLoadRejects(t *testing.T) {
 }
 
 func TestLoadTooLarge(t *testing.T) {
-	big := `{"schemaVersion": 1, "siteName": "A", "description": "` + strings.Repeat("a", maxContentBytes) + `"}`
+	big := `{"schemaVersion": 2, "siteName": "A", "description": "` + strings.Repeat("a", maxContentBytes) + `"}`
 	_, err := Load(writeContent(t, big, nil))
 	if err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("Load() error = %v, want a size error", err)
@@ -158,7 +160,7 @@ func TestPhotoSymlinkOutside(t *testing.T) {
 	if err := os.WriteFile(outside, pngBytes(t, 1, 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	root := writeContent(t, `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+	root := writeContent(t, `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 		map[string][]byte{"images/.keep": nil})
 	if err := os.Symlink(outside, filepath.Join(root.Name(), "images", "a.png")); err != nil {
 		t.Fatal(err)
@@ -174,7 +176,7 @@ func TestLoadUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read any file") // the test containers run as an ordinary user
 	}
-	root := writeContent(t, `{"schemaVersion": 1, "siteName": "A"}`, nil)
+	root := writeContent(t, `{"schemaVersion": 2, "siteName": "A"}`, nil)
 	if err := os.Chmod(filepath.Join(root.Name(), "content.json"), 0o200); err != nil {
 		t.Fatal(err)
 	}
@@ -201,11 +203,11 @@ func TestCheckReportsAll(t *testing.T) {
 // input, Parse must not crash, and anything it accepts must meet the rules the page
 // relies on.
 func FuzzParse(f *testing.F) {
-	f.Add([]byte(`{"schemaVersion": 1, "siteName": "A"}`))
-	f.Add([]byte(`{"schemaVersion": 1, "siteName": "A", "social": {"facebook": "https://x.org/"}}`))
-	f.Add([]byte(`{"schemaVersion": 1, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://x.org",
+	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A"}`))
+	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "https://x.org/"}}`))
+	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://x.org",
 		"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`))
-	f.Add([]byte(`{"schemaVersion": 1, "siteName": "<script>", "siteUrl": "javascript:x"}`))
+	f.Add([]byte(`{"schemaVersion": 2, "siteName": "<script>", "siteUrl": "javascript:x"}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		c, err := Parse(data)
 		if err != nil {

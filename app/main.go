@@ -1,31 +1,32 @@
-// Command render builds the site's pages from the content in its database.
+// Command app builds the site's pages from the content in its database and runs
+// the editor. With Docker Compose, "app" below is "docker compose run --rm app".
 //
 // The database (site.db) and the images live in the data folder. The first time
 // it runs, it fills an empty database from the content folder (content.json and
 // images/). It then writes the finished site to the output folder, which a web
 // server serves as is:
 //
-//	render [-data /data] [-content /content] [-out /out]
+//	app render [-data /data] [-content /content] [-out /out]
 //
 // Other commands:
 //
-//	render serve     build the site, then stay running as the editor, where
-//	                 people sign in (-listen, -url, -keys)
-//	render create-admin -email sam@example.org -name "Sam Example"
-//	                 add an admin and print their one-time enrollment link;
-//	                 with -reset, start an existing admin's sign-in over
-//	render health    check that the running editor answers (for Docker)
-//	render check     only check the content folder; change nothing
-//	render import    replace the site's content with the content folder's
-//	render export    write the site's content, as a content folder, to a tar archive
-//	render backup    write the database and images to a tar archive
-//	render restore   replace the database and images with a backup's
+//	app serve     build the site, then stay running as the editor, where people
+//	              sign in and change the content (-listen, -url, -keys)
+//	app create-admin -email sam@example.org -name "Sam Example"
+//	              add an admin and print their one-time enrollment link;
+//	              with -reset, start an existing admin's sign-in over
+//	app health    check that the running editor answers (for Docker)
+//	app check     only check the content folder; change nothing
+//	app import    replace the site's content with the content folder's
+//	app export    write the site's content, as a content folder, to a tar archive
+//	app backup    write the database and images to a tar archive
+//	app restore   replace the database and images with a backup's
 //
 // export and backup write the archive to standard output, and restore reads one
 // from standard input:
 //
-//	render backup > backup.tar
-//	render restore < backup.tar
+//	app backup > backup.tar
+//	app restore < backup.tar
 package main
 
 import (
@@ -51,7 +52,7 @@ func main() {
 	// A terminal can't hold an archive; say so instead of filling the screen.
 	if cmd := command(os.Args[1:]); cmd == "export" || cmd == "backup" {
 		if isTerminal(os.Stdout) {
-			fmt.Fprintf(os.Stderr, "%s writes an archive: send it to a file, such as: render %s > %s.tar\n", cmd, cmd, cmd)
+			fmt.Fprintf(os.Stderr, "%s writes an archive: send it to a file, such as: docker compose run --rm -T app %s > %s.tar\n", cmd, cmd, cmd)
 			os.Exit(2)
 		}
 	}
@@ -174,13 +175,24 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 		_, err = fmt.Fprintln(stdout, link)
 		return err
 	}
+
+	// What's left is render and serve: both write the site, and serve then stays
+	// running as the editor.
 	if cmd == "serve" { // a wrong address should stop the start before anything is written
 		if _, _, err := editorAddress(*editorURL); err != nil {
 			return err
 		}
 	}
-	if err := writeSite(ctx, st, data, *contentDir, *outDir, now, log); err != nil || cmd == "render" {
+	out, err := os.OpenRoot(*outDir)
+	if err != nil {
+		return fmt.Errorf("output folder: %w", err)
+	}
+	defer func() { _ = out.Close() }() // files are written and closed by WriteFile
+	if err := writeSite(ctx, st, data, out, *contentDir, now, log); err != nil {
 		return err
+	}
+	if cmd == "render" {
+		return nil
 	}
 	// Held for as long as the editor runs, so that a restore waits its turn.
 	unlock, err := lockData(*dataDir, false)
@@ -188,7 +200,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 		return err
 	}
 	defer unlock()
-	return serve(ctx, st, *keysDir, *listen, *editorURL, log)
+	return serve(ctx, st, data, out, *keysDir, *listen, *editorURL, log)
 }
 
 func envOr(name, fallback string) string {
@@ -200,13 +212,13 @@ func envOr(name, fallback string) string {
 
 // serve runs the editor until the program is told to stop (Docker sends SIGTERM),
 // then lets requests in progress finish.
-func serve(ctx context.Context, st *Store, keysDir, listen, editorURL string, log io.Writer) error {
+func serve(ctx context.Context, st *Store, data, out *os.Root, keysDir, listen, editorURL string, log io.Writer) error {
 	sealer, err := OpenSealer(keysDir)
 	if err != nil {
 		return err
 	}
 	logger := slog.New(slog.NewJSONHandler(log, nil))
-	editor, err := NewServer(st, sealer, editorURL, logger)
+	editor, err := NewServer(st, sealer, editorURL, data, out, logger)
 	if err != nil {
 		return err
 	}
@@ -277,7 +289,13 @@ func check(contentDir string, log io.Writer) error {
 // writeSite writes the site from the database's content. An empty database is first
 // filled from the content folder; after that, the database is what counts, and the
 // content folder is read again only by "import".
-func writeSite(ctx context.Context, st *Store, data *os.Root, contentDir, outDir string, now time.Time, log io.Writer) error {
+func writeSite(ctx context.Context, st *Store, data, out *os.Root, contentDir string, now time.Time, log io.Writer) error {
+	unlock, err := lockOutput(out)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	c, err := LoadSite(ctx, st, data)
 	if errors.Is(err, errNoContent) {
 		c, err = ImportContent(ctx, st, data, contentDir, now)
@@ -292,11 +310,6 @@ func writeSite(ctx context.Context, st *Store, data *os.Root, contentDir, outDir
 		return err
 	}
 
-	out, err := os.OpenRoot(outDir)
-	if err != nil {
-		return fmt.Errorf("output folder: %w", err)
-	}
-	defer func() { _ = out.Close() }() // files are written and closed by WriteFile
 	if err := Render(c, out, now); err != nil {
 		return err
 	}

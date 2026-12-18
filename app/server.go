@@ -1,6 +1,7 @@
 package main
 
-// The editor: the web pages where people sign in. It listens only on the
+// The editor: the web pages where people sign in and change the site's content
+// (the content pages themselves are in server_editing.go). It listens only on the
 // internal network; the web server passes the editor's address on to it. The
 // public site never comes through here.
 
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -27,10 +29,10 @@ var editorFiles embed.FS
 
 // How long things last.
 const (
-	sessionIdle   = 30 * time.Minute // a session ends when it isn't used for this long
-	sessionLimit  = 8 * time.Hour    // and always this long after signing in
-	enrollmentFor = time.Hour        // how long an enrollment link works
-	failuresFade  = 24 * time.Hour   // failed sign-ins older than this no longer count
+	sessionIdle   = 2 * time.Hour  // a session ends when it isn't used for this long (time to write a long text)
+	sessionLimit  = 8 * time.Hour  // and always this long after signing in
+	enrollmentFor = time.Hour      // how long an enrollment link works
+	failuresFade  = 24 * time.Hour // failed sign-ins older than this no longer count
 )
 
 // sessionCookie is the cookie that holds a signed-in person's session token. The
@@ -38,29 +40,33 @@ const (
 // this exact site, never for a neighboring one.
 const sessionCookie = "__Host-session"
 
-// maxFormBytes is the most a submitted form may hold; the largest real one is a
-// few hundred bytes.
-const maxFormBytes = 8 << 10
+// maxFormBytes is the most a submitted form may hold. The largest real one is the
+// site's general text: an introduction of up to 10,000 characters, which can take
+// several bytes each on the way here.
+const maxFormBytes = 128 << 10
 
 // Server is the editor.
 type Server struct {
 	st     *Store
 	sealer *Sealer
-	host   string // the editor's own address, such as edit.example.org
+	host   string   // the editor's own address, such as edit.example.org
+	data   *os.Root // the data folder, where the photo is read from
+	out    *os.Root // the folder the site's pages are written to
 	now    func() time.Time
 	log    *slog.Logger
 	pages  map[string]*template.Template
 }
 
 // NewServer returns the editor for the site at editorURL, such as
-// https://edit.example.org.
-func NewServer(st *Store, sealer *Sealer, editorURL string, log *slog.Logger) (*Server, error) {
+// https://edit.example.org. It reads the photo from data and writes the site's
+// pages to out when something is published.
+func NewServer(st *Store, sealer *Sealer, editorURL string, data, out *os.Root, log *slog.Logger) (*Server, error) {
 	_, host, err := editorAddress(editorURL)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{st: st, sealer: sealer, host: host, now: time.Now, log: log, pages: map[string]*template.Template{}}
-	for _, name := range []string{"login", "enroll", "codes", "home", "message"} {
+	s := &Server{st: st, sealer: sealer, host: host, data: data, out: out, now: time.Now, log: log, pages: map[string]*template.Template{}}
+	for _, name := range []string{"login", "enroll", "codes", "home", "item", "history", "message"} {
 		t, err := template.ParseFS(editorFiles, "editor/layout.html", "editor/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("editor pages: %w", err)
@@ -96,6 +102,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("POST /logout-everywhere", s.logoutEverywhere)
+	mux.HandleFunc("GET /items/{id}", s.editForm)
+	mux.HandleFunc("POST /items/{id}", s.saveItem)
+	mux.HandleFunc("GET /items/{id}/history", s.history)
+	mux.HandleFunc("POST /items/{id}/history", s.copyVersion)
+	mux.HandleFunc("GET /new/{kind}", s.newItemForm)
+	mux.HandleFunc("POST /new/{kind}", s.saveItem)
 	mux.HandleFunc("GET /enroll/{token}", s.enrollForm)
 	mux.HandleFunc("POST /enroll/{token}", s.enroll)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
@@ -124,35 +136,92 @@ func (s *Server) Handler() http.Handler {
 			s.message(w, r, http.StatusMisdirectedRequest, "Not found", "This address isn't the editor's.")
 			return
 		}
+		// Read the form here, so that one that's too large gets a clear answer
+		// instead of looking like a form with empty fields.
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			status, problem := http.StatusBadRequest, "That form couldn't be read. Go back and try again."
+			if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+				status, problem = http.StatusRequestEntityTooLarge, "That's more text than a form here can take. Go back and shorten it."
+			}
+			s.message(w, r, status, "Not accepted", problem)
+			return
+		}
 		sameSite.Handler(mux).ServeHTTP(w, r)
 	})
 }
 
-// view is everything an editor page can show.
+// view is what every editor page shows. Each page that shows more has its own
+// type below, with a view inside it.
 type view struct {
 	Title    string
 	SiteName string
 	User     *User  // the signed-in person, if any
 	Problem  string // what went wrong with the form, if anything
-	Message  string
+	Notice   string // what just worked, if anything
+}
 
-	// The enrollment page.
+func (v *view) common() *view { return v }
+
+// editorPage is the data for one editor page: a *view, or one of the types below.
+type editorPage interface{ common() *view }
+
+// messageView is a page that only says something. Fields, if any, are shown
+// under the message for the person to copy.
+type messageView struct {
+	view
+	Message string
+	Fields  []field
+}
+
+// homeView is the list of content.
+type homeView struct {
+	view
+	SiteItem *listed
+	Events   []listed
+	News     []listed
+}
+
+// itemView is one item's form.
+type itemView struct {
+	view
+	Item        *Item
+	Status      string
+	SavedAt     string
+	Fields      []field
+	Preview     template.HTML
+	CanPublish  bool
+	CanTakeDown bool // it's on the site, and isn't the general text, which always is
+	Invalid     bool // some fields have problems, listed above the form
+}
+
+// historyView is one item's saved versions.
+type historyView struct {
+	view
+	Item     *Item
+	Versions []shownVersion
+}
+
+// enrollView is the page where a new person sets up their sign-in.
+type enrollView struct {
+	view
 	Enrollee    *User
 	Token       string
 	Secret      string
 	QR          template.URL
 	MinPassword int
 	MaxPassword int
-	Codes       []string
+}
+
+// codesView shows a person's new recovery codes, once.
+type codesView struct {
+	view
+	Codes []string
 }
 
 // render writes one page. A page that fails to build is a bug in a template.
-func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
-	v.SiteName = "Site"
-	if c, err := s.st.Content(r.Context()); err == nil {
-		v.SiteName = c.SiteName
-	}
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, v editorPage) {
+	v.common().SiteName, _ = s.st.SiteInfo(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.pages[name].ExecuteTemplate(w, "layout.html", v); err != nil {
@@ -162,7 +231,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 
 func (s *Server) message(w http.ResponseWriter, r *http.Request, status int, title, message string) {
 	user, _ := s.user(r)
-	s.render(w, r, status, "message", view{Title: title, Message: message, User: user})
+	s.render(w, r, status, "message", &messageView{view: view{Title: title, User: user}, Message: message})
 }
 
 // fail answers a request that hit a problem on our side (the database, say). The
@@ -224,18 +293,12 @@ func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {
 	})
 }
 
-func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	if user := s.signedIn(w, r); user != nil {
-		s.render(w, r, http.StatusOK, "home", view{Title: "Editor", User: user})
-	}
-}
-
 func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.user(r); err == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, http.StatusOK, "login", view{Title: "Sign in"})
+	s.render(w, r, http.StatusOK, "login", &view{Title: "Sign in"})
 }
 
 // login checks an email address, password and code. Whatever is wrong, the
@@ -254,7 +317,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowed {
-		s.render(w, r, http.StatusTooManyRequests, "login", view{Title: "Sign in",
+		s.render(w, r, http.StatusTooManyRequests, "login", &view{Title: "Sign in",
 			Problem: "Too many tries. Wait a few minutes, then try again."})
 		return
 	}
@@ -266,7 +329,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if user == nil {
 		s.log.InfoContext(ctx, "sign-in failed", "failures", tries)
-		s.render(w, r, http.StatusUnauthorized, "login", view{Title: "Sign in",
+		s.render(w, r, http.StatusUnauthorized, "login", &view{Title: "Sign in",
 			Problem: "That email address, password or code isn't right."})
 		return
 	}
@@ -391,17 +454,15 @@ func (s *Server) linkGone(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) enrollPage(w http.ResponseWriter, r *http.Request, status int, user *User, secret, problem string) {
-	site := "Site"
-	if c, err := s.st.Content(r.Context()); err == nil {
-		site = c.SiteName
-	}
+	site, _ := s.st.SiteInfo(r.Context())
 	qr, err := totpQR(site+" editor", user.Email, secret)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, status, "enroll", view{
-		Title: "Set up your sign-in", Problem: problem, Enrollee: user, Token: r.PathValue("token"),
+	s.render(w, r, status, "enroll", &enrollView{
+		view:     view{Title: "Set up your sign-in", Problem: problem},
+		Enrollee: user, Token: r.PathValue("token"),
 		Secret: secret, QR: template.URL(qr), //nolint:gosec // an image this program just made, not anyone's input
 		MinPassword: minPasswordLength, MaxPassword: maxPasswordLength,
 	})
@@ -452,7 +513,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.InfoContext(ctx, "enrolled", "user", user.ID)
-	s.render(w, r, http.StatusOK, "codes", view{Title: "Save your recovery codes", Codes: codes})
+	s.render(w, r, http.StatusOK, "codes", &codesView{view{Title: "Save your recovery codes"}, codes})
 }
 
 // Invite adds a person and returns the one-time link where they choose a

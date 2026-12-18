@@ -1,0 +1,67 @@
+{{define "main" -}}
+    {{- if .Invalid}}
+    <ul class="problem-list">
+      {{- range .Fields}}{{if .Problem}}
+      <li><a href="#f-{{.Name}}">{{.Label}}: {{.Problem}}</a></li>
+      {{- end}}{{end}}
+    </ul>
+    {{- end}}
+    {{- if .Item.ID}}
+    <p class="meta">{{.Status}}. Last saved {{.SavedAt}}{{with .Item.SavedBy}} by {{.}}{{end}}. <a href="/items/{{.Item.ID}}/history">History</a></p>
+    {{- end}}
+    <form method="post" action="{{if .Item.ID}}/items/{{.Item.ID}}{{else}}/new/{{.Item.Kind}}{{end}}">
+      <input type="hidden" name="base" value="{{.Item.Current}}">
+      {{- range .Fields}}
+      <p>
+        <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="meta">(optional)</span>{{end}}</label>
+        {{- if eq .Type "textarea"}}
+        <textarea id="f-{{.Name}}" name="{{.Name}}" rows="{{if .Markdown}}12{{else}}3{{end}}"{{template "attrs" .}}>{{.Value}}</textarea>
+        {{- else}}
+        <input id="f-{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}"{{template "attrs" .}}>
+        {{- end}}
+        {{- if .Problem}}
+        <span id="p-{{.Name}}" class="field-problem">{{.Label}}: {{.Problem}}</span>
+        {{- end}}
+        {{- if .Help}}
+        <span id="h-{{.Name}}" class="meta">{{.Help}}</span>
+        {{- end}}
+      </p>
+      {{- end}}
+      <p class="buttons">
+        <button type="submit" name="action" value="save">Save draft</button>
+        {{- if .CanPublish}}
+        <button type="submit" name="action" value="publish">Save and publish</button>
+        {{- end}}
+      </p>
+    </form>
+    {{- if .Preview}}
+
+    <h2>Preview</h2>
+    <div class="preview text">
+      {{.Preview}}
+    </div>
+    {{- end}}
+    {{- if or .Item.Draft .CanTakeDown}}
+
+    <h2>Other actions</h2>
+    {{- if .Item.Draft}}
+    <form method="post" action="/items/{{.Item.ID}}">
+      <input type="hidden" name="base" value="{{.Item.Current}}">
+      <p><button type="submit" name="action" value="discard" class="quiet">Discard this draft</button>
+        <span class="meta">{{if .Item.Published}}The site keeps showing the published version.{{else}}This item was never on the site, so it disappears from the editor.{{end}}</span></p>
+    </form>
+    {{- end}}
+    {{- if .CanTakeDown}}
+    <form method="post" action="/items/{{.Item.ID}}">
+      <input type="hidden" name="base" value="{{.Item.Current}}">
+      <p><button type="submit" name="action" value="takedown" class="quiet">Take off the site</button>
+        <span class="meta">It's kept here as a draft.</span></p>
+    </form>
+    {{- end}}
+    {{- end}}
+    <p><a href="/">Back to all content</a></p>
+{{- end}}
+
+{{- /* What an input needs besides its name and value: whether it's required, and
+       which texts below it describe it. */ -}}
+{{define "attrs"}}{{if .Required}} required{{end}}{{if .Problem}} aria-invalid="true"{{end}}{{if or .Help .Problem}} aria-describedby="{{if .Problem}}p-{{.Name}} {{end}}{{if .Help}}h-{{.Name}}{{end}}"{{end}}{{end}}

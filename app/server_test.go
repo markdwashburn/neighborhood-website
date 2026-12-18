@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,6 +28,7 @@ type editor struct {
 	url    string
 	client *http.Client
 	now    time.Time
+	outDir string // where the editor writes the site's pages
 }
 
 func newEditor(t *testing.T) *editor {
@@ -36,14 +38,24 @@ func newEditor(t *testing.T) *editor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &editor{t: t, st: st, now: testNow}
+	data, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir := t.TempDir()
+	out, err := os.OpenRoot(outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = data.Close(); _ = out.Close() })
+	e := &editor{t: t, st: st, now: testNow, outDir: outDir}
 	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.srv.Handler().ServeHTTP(w, r)
 	}))
 	ts.StartTLS() // browsers send the session cookie only over a secure connection
 	t.Cleanup(ts.Close)
 	e.url = ts.URL
-	e.srv, err = NewServer(st, sealer, ts.URL, slog.New(slog.DiscardHandler))
+	e.srv, err = NewServer(st, sealer, ts.URL, data, out, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,13 +303,25 @@ func TestSessionEnds(t *testing.T) {
 	e := newEditor(t)
 	sam := e.enroll("sam@example.org", RoleEditor)
 	wantStatus(t, "signing in", e.signIn(sam, testPassword, e.code(sam)), http.StatusSeeOther)
-	e.now = e.now.Add(29 * time.Minute)
+	e.now = e.now.Add(119 * time.Minute)
 	if res, _ := e.get("/"); res.StatusCode != http.StatusOK {
-		t.Errorf("after 29 minutes: status %d, want 200", res.StatusCode)
+		t.Errorf("after 119 idle minutes: status %d, want 200", res.StatusCode)
 	}
-	e.now = e.now.Add(31 * time.Minute)
+	e.now = e.now.Add(121 * time.Minute)
 	if res, _ := e.get("/"); res.StatusCode != http.StatusSeeOther {
-		t.Errorf("after 31 idle minutes: status %d, want a redirect to sign in", res.StatusCode)
+		t.Errorf("after 121 idle minutes: status %d, want a redirect to sign in", res.StatusCode)
+	}
+	// However busy, a session ends 8 hours after signing in.
+	wantStatus(t, "signing in", e.signIn(sam, testPassword, e.code(sam)), http.StatusSeeOther)
+	for range 5 {
+		e.now = e.now.Add(90 * time.Minute)
+		if res, _ := e.get("/"); res.StatusCode != http.StatusOK {
+			t.Errorf("an active session inside 8 hours: status %d, want 200", res.StatusCode)
+		}
+	}
+	e.now = e.now.Add(90 * time.Minute)
+	if res, _ := e.get("/"); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("an active session after 9 hours: status %d, want a redirect to sign in", res.StatusCode)
 	}
 
 	// "Sign out on every device" ends the other browser's session too.
@@ -388,12 +412,10 @@ func TestRequestChecks(t *testing.T) {
 	res, _ = e.do(req)
 	wantStatus(t, "another host name", res, http.StatusMisdirectedRequest)
 
-	req = newPost("/login", "email="+strings.Repeat("a", 10000))
+	req = newPost("/login", "email="+strings.Repeat("a", maxFormBytes+1))
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	res, _ = e.do(req)
-	if res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Errorf("oversized form: status %d, want it refused", res.StatusCode)
-	}
+	wantStatus(t, "oversized form", res, http.StatusRequestEntityTooLarge)
 
 	res, _ = e.post("/logout", nil)
 	wantStatus(t, "signing out when signed out", res, http.StatusUnauthorized)
