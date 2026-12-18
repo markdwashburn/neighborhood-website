@@ -38,8 +38,8 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
    ```
 
 3. Protect `main`: no deleting it, no force pushes, only signed commits, changes only
-   through pull requests, and both CI checks (`tests`, `vulnerabilities`) must pass.
-   Save this as `ruleset.json`:
+   through pull requests, and the CI checks (`go-tests`, `site-tests`,
+   `vulnerabilities`) must pass. Save this as `ruleset.json`:
 
    ```json
    {
@@ -60,7 +60,8 @@ and git access over SSH. Replace `OWNER/REPO` with your account and repository n
        { "type": "required_status_checks", "parameters": {
            "strict_required_status_checks_policy": false,
            "required_status_checks": [
-             { "context": "tests" }, { "context": "vulnerabilities" } ] } }
+             { "context": "go-tests" }, { "context": "site-tests" },
+             { "context": "vulnerabilities" } ] } }
      ]
    }
    ```

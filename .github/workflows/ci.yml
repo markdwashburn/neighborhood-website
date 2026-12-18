@@ -20,8 +20,27 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The tests run as two jobs at the same time, to shorten the wait: one checks the Go
+# code, the other the built site. Together they run the same tests as the one
+# command in docs/run-the-tests.md.
 jobs:
-  tests:
+  go-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: compose.yaml:tests/compose.yaml # the site plus the test containers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Go test images
+        run: docker compose build --pull go go-lint
+      - name: Go
+        run: docker compose run --rm --pull never go
+      - name: Go lint
+        run: docker compose run --rm --pull never go-lint
+
+  site-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -57,11 +76,7 @@ jobs:
       - name: Download the test tools and build the site
         run: |
           docker compose pull --ignore-buildable
-          docker compose build --pull web app go go-lint
-      - name: Go
-        run: docker compose run --rm --pull never go
-      - name: Go lint
-        run: docker compose run --rm --pull never go-lint
+          docker compose build --pull web app
       - name: HTML, CSS and SVG
         run: docker compose run --rm --pull never html
       - name: Links
@@ -123,11 +138,11 @@ jobs:
             neighborhood-website-go go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   # Publishes a release when a merge to main adds a new version to CHANGELOG.md: a
-  # "## [X.Y.Z] - YYYY-MM-DD" heading with no release yet. Runs only after both checks
-  # pass. Its notes are that version's section of the changelog.
+  # "## [X.Y.Z] - YYYY-MM-DD" heading with no release yet. Runs only after every check
+  # passes. Its notes are that version's section of the changelog.
   release:
     if: github.event_name == 'push'
-    needs: [tests, vulnerabilities]
+    needs: [go-tests, site-tests, vulnerabilities]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
