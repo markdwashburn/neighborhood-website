@@ -18,6 +18,14 @@ func TestMarkdownHTML(t *testing.T) {
 		{"list", "- one\n- two", "<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n"},
 		{"numbered list", "1. one\n2. two", "<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n"},
 		{"subheading at the level asked for", "## Dates", "<h3>Dates</h3>\n"},
+		{"table, with alignment ignored and formatting in cells", "| Day | Where |\n|:---:|---|\n| **Mon** | [Park](https://example.org) |",
+			`<div class="table-scroll" role="group" aria-label="Table, scrolls sideways" tabindex="0"><table>` + "\n<thead>\n<tr>\n<th>Day</th>\n<th>Where</th>\n</tr>\n</thead>\n" +
+				"<tbody>\n<tr>\n<td><strong>Mon</strong></td>\n" + `<td><a href="https://example.org">Park</a></td>` + "\n</tr>\n</tbody>\n</table></div>\n"},
+		{"table with only a header row", "| Day |\n|---|", `<div class="table-scroll" role="group" aria-label="Table, scrolls sideways" tabindex="0"><table>` + "\n<thead>\n<tr>\n<th>Day</th>\n</tr>\n</thead>\n</table></div>\n"},
+		{"table rows that are short, empty-celled or escaped", "| a | b |\n|---|---|\n| x |\n| | y |\n| p \\| q | |\nr | s",
+			`<div class="table-scroll" role="group" aria-label="Table, scrolls sideways" tabindex="0"><table>` + "\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n" +
+				"<tr>\n<td>x</td>\n<td></td>\n</tr>\n<tr>\n<td></td>\n<td>y</td>\n</tr>\n<tr>\n<td>p | q</td>\n<td></td>\n</tr>\n<tr>\n<td>r</td>\n<td>s</td>\n</tr>\n</tbody>\n</table></div>\n"},
+		{"typed table tags stay text", `&lt;table> and \<table>`, "<p>&lt;table&gt; and &lt;table&gt;</p>\n"},
 		{"text is escaped", `Tom & Jerry's <3 "quotes"`, "<p>Tom &amp; Jerry's &lt;3 &quot;quotes&quot;</p>\n"},
 	}
 	for _, tt := range tests {
@@ -54,6 +62,12 @@ func TestMarkdownRefused(t *testing.T) {
 		{"code span", "use `this`", "code formatting"},
 		{"divider", "one\n\n---\n\ntwo", "divider lines"},
 		{"inside a list", "- item\n\n  > quoted", "quotes"},
+		{"table row with too many cells", "| a |\n|---|\n| x | dropped |", "more cells"},
+		{"table row with too many cells and no outer pipes", "a | b\n---|---\nx | y | z", "more cells"},
+		{"bare | in a table cell", "| a |\n|---|\n| [x|y](https://example.org) |", "more cells"},
+		{"HTML in a table cell", "| a |\n|---|\n| <b>x</b> |", "HTML isn't supported"},
+		{"code in a table cell", "| a |\n|---|\n| `x` |", "code formatting"},
+		{"bad link in a table cell", "| a |\n|---|\n| [x](javascript:alert(1)) |", "links must start with"},
 	}
 	for _, tt := range tests {
 		got, err := markdownHTML(tt.give, 2)
@@ -71,11 +85,13 @@ func TestMarkdownRefused(t *testing.T) {
 // FuzzMarkdownHTML: whatever is typed, the HTML holds only the allowed tags and
 // link addresses.
 func FuzzMarkdownHTML(f *testing.F) {
-	for _, seed := range []string{"**a** [b](https://c)", "<script>", "[x](javascript:1)", "## h\n- l\n1. n", "<a href='x'>", "&lt;script&gt;", "[a]: <javascript:x>\n[a]"} {
+	for _, seed := range []string{"**a** [b](https://c)", "<script>", "[x](javascript:1)", "## h\n- l\n1. n", "<a href='x'>", "&lt;script&gt;", "[a]: <javascript:x>\n[a]", "| a | b |\n|:--|--:|\n| *c* | [d](https://e) |", "| <table> |\n|---|\n| \\| |"} {
 		f.Add(seed)
 	}
 	allowed := strings.NewReplacer("<p>", "", "</p>", "", "<strong>", "", "</strong>", "", "<em>", "", "</em>", "",
-		"<ul>", "", "</ul>", "", "<ol>", "", "</ol>", "", "<li>", "", "</li>", "", "<h2>", "", "</h2>", "", "<br>", "", "<br />", "", "</a>", "")
+		"<ul>", "", "</ul>", "", "<ol>", "", "</ol>", "", "<li>", "", "</li>", "", "<h2>", "", "</h2>", "", "<br>", "", "<br />", "", "</a>", "",
+		`<div class="table-scroll" role="group" aria-label="Table, scrolls sideways" tabindex="0"><table>`, "", "</table></div>", "",
+		"<thead>", "", "</thead>", "", "<tbody>", "", "</tbody>", "", "<tr>", "", "</tr>", "", "<th>", "", "</th>", "", "<td>", "", "</td>", "")
 	f.Fuzz(func(t *testing.T, src string) {
 		got, err := markdownHTML(src, 2)
 		if err != nil {

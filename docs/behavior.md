@@ -172,9 +172,17 @@ Allowed:
 - Links written as `[text](https://example.org)`, to `https://` and `mailto:`
   addresses only, with text between the brackets.
 - One level of subheading: lines that start with "## ".
+- Simple tables: a header row such as `| Day | Place |`, then a line such as
+  `|---|---|`, then one row for each line of the table. Cells can hold bold, italic
+  and links. Write `\|` for a `|` inside a cell, and leave an empty line after the
+  table.
 
 A subheading in the introduction is shown one level under the page's title, and one
 in a news item one level under the item's title.
+
+A table wider than the screen scrolls sideways inside its own box; the page doesn't.
+A column's alignment (colons in the `|---|` line) is ignored: every cell is aligned
+left.
 
 **Refused:**
 
@@ -183,7 +191,9 @@ HTML ("HTML isn't supported"), images, code, quotes, divider lines and other hea
 levels, and links to other kinds of address ("links must start with https:// or
 mailto:").
 
-Table syntax isn't refused and isn't formatted: it's shown as typed.
+In a table cell, the same things are refused as anywhere else. A table row with more
+cells than the table's first row is refused too ("a table row has more cells than
+the table's first row"), since the extra cells wouldn't be shown.
 
 ## Limits
 

@@ -56,7 +56,8 @@ var forms = map[string]kindForm{kindSite: siteForm, kindEvent: eventForm, kindNe
 const (
 	markdownHelp = `Leave an empty line between paragraphs. You can use **bold**, *italic*, ` +
 		`lists (lines that start with "- " or "1. "), links written as [text](https://example.org), ` +
-		`and subheadings (lines that start with "## ").`
+		`subheadings (lines that start with "## "), and simple tables (a row such as "| Day | Place |", ` +
+		`then "|---|---|", then one row for each line of the table).`
 	linkHelp = "A complete address that starts with https://"
 )
 
