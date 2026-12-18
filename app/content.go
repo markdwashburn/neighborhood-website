@@ -13,6 +13,7 @@ import (
 	_ "image/jpeg" // lets image.DecodeConfig read JPEG headers
 	_ "image/png"  // and PNG headers
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -258,8 +259,14 @@ func (p *Photo) ReadFile(dir *os.Root) error {
 // memory.
 func readLimited(dir *os.Root, name string, limit int64) ([]byte, error) {
 	f, err := dir.Open(name)
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, errors.New("not found")
+	case errors.Is(err, fs.ErrPermission):
+		// The renderer runs as its own user, so the file must be readable by others.
+		return nil, errors.New("can't be read: make it readable by other users")
+	case err != nil: // such as a link that leads outside the content folder
+		return nil, fmt.Errorf("can't be opened: %w", err)
 	}
 	defer func() { _ = f.Close() }() // read-only: closing can't lose data
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
@@ -270,7 +277,7 @@ func readLimited(dir *os.Root, name string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("larger than %d bytes", limit)
+		return nil, fmt.Errorf("larger than %g MiB", float64(limit)/(1<<20))
 	}
 	return data, nil
 }

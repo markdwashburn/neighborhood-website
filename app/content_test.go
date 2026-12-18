@@ -156,8 +156,24 @@ func TestPhotoSymlinkOutside(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root.Name(), "images", "a.png")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(root); err == nil {
-		t.Error("Load() error = nil, want an error for a symlink leaving the folder")
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "can't be opened") {
+		t.Errorf("Load() error = %v, want \"can't be opened\" for a symlink leaving the folder", err)
+	}
+}
+
+// TestLoadUnreadable checks that a file the renderer isn't allowed to read is reported
+// as unreadable, not as missing: the renderer runs as its own user.
+func TestLoadUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read any file") // the test containers run as an ordinary user
+	}
+	root := writeContent(t, `{"schemaVersion": 1, "siteName": "A"}`, nil)
+	if err := os.Chmod(filepath.Join(root.Name(), "content.json"), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(root)
+	if err == nil || !strings.Contains(err.Error(), "make it readable") {
+		t.Errorf("Load() error = %v, want one saying to make the file readable", err)
 	}
 }
 
