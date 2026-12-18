@@ -34,8 +34,8 @@ const (
 	maxItems        = 100 // events, news items, paragraphs
 )
 
-// Content is the whole of content.json. Only siteName is required; every other field
-// may be left out, and the page then leaves out what depends on it.
+// Content is the whole of content.json. Only schemaVersion and siteName are required;
+// every other field may be left out, and the page then leaves out what depends on it.
 type Content struct {
 	SchemaVersion    int      `json:"schemaVersion"`
 	SiteName         string   `json:"siteName"`
@@ -107,8 +107,9 @@ type Social struct {
 }
 
 // A photo file name: letters, digits, dots, dashes and underscores, ending in a
-// supported type. No folders, so it can only name a file in images/.
-var photoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.(jpg|jpeg|png)$`)
+// supported type, in either case (phones name photos IMG_1234.JPG). No folders, so it
+// can only name a file in images/.
+var photoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.(?i:jpg|jpeg|png)$`)
 
 // Load reads content.json and the photo from the content folder and checks them.
 func Load(dir *os.Root) (*Content, error) {
@@ -238,13 +239,16 @@ func (p *Photo) ReadFile(dir *os.Root) error {
 		return fmt.Errorf("%s: not a readable JPEG or PNG image", name)
 	}
 	ext := strings.TrimPrefix(path.Ext(p.File), ".")
-	want := ext
-	if ext == "jpg" {
+	want := strings.ToLower(ext)
+	if want == "jpg" {
 		want = "jpeg" // .jpg and .jpeg are both JPEG
 	}
 	if format != want {
 		return fmt.Errorf("%s: the file is a %s image, but its name ends in .%s", name, format, ext)
 	}
+	// The site gets the photo with a lowercase extension, so its type doesn't depend on
+	// how a web server treats .JPG.
+	p.File = strings.TrimSuffix(p.File, ext) + strings.ToLower(ext)
 	p.Width, p.Height, p.Data = cfg.Width, cfg.Height, data
 	return nil
 }

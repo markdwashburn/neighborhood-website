@@ -77,6 +77,17 @@ func TestRenderFull(t *testing.T) {
 	mustNotContain(t, "404.html", notFound, "aria-current")
 }
 
+// TestRenderPhotoUppercase checks that a photo named the way phones name them, such as
+// IMG_1.PNG, is accepted, and that the site gets it with a lowercase extension.
+func TestRenderPhotoUppercase(t *testing.T) {
+	dir := renderSite(t, `{"schemaVersion": 1, "siteName": "A", "photo": {"file": "IMG_1.PNG", "alt": "x"}}`,
+		map[string][]byte{"images/IMG_1.PNG": pngBytes(t, 4, 3)})
+	if !exists(dir, "images/IMG_1.png") {
+		t.Error("output is missing images/IMG_1.png")
+	}
+	mustContain(t, "index.html", readOut(t, dir, "index.html"), `src="/images/IMG_1.png"`)
+}
+
 // TestRenderMinimal checks that everything optional is left out cleanly.
 func TestRenderMinimal(t *testing.T) {
 	dir := renderSite(t, `{"schemaVersion": 1, "siteName": "Maple Hill"}`, nil)
