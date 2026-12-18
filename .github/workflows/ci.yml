@@ -1,4 +1,4 @@
-# Runs the tests (README.md › Run the tests) and a known-vulnerability scan: on every
+# Runs the tests (docs/run-the-tests.md) and a known-vulnerability scan: on every
 # pull request, on every change to main, and every Monday, since new advisories appear
 # without code changes.
 name: CI
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Setup, as in README.md, except that the built accessibility image is kept
+      # Setup, as in docs/run-the-tests.md, except that the built accessibility image is kept
       # between runs, keyed to the files in tests/a11y: a change there rebuilds it.
       - name: Restore the accessibility test image
         id: a11y-image
