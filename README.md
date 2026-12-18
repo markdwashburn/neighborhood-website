@@ -264,9 +264,11 @@ See `CONTRIBUTING.md`. Changes are listed in `CHANGELOG.md`.
 
 ## License
 
-The code and content in this repository are under the BSD Zero Clause license
-(0BSD): you can use, copy, change and share them for any purpose, with no
-conditions. See `LICENSE`.
+The code and content in this repository are under the PolyForm Noncommercial
+License 1.0.0: you can use, copy, change and share them for any noncommercial
+purpose. Commercial use isn't allowed. If you share a copy, changed or not, include
+the license and the "Required Notice" line that credits this project. Both are in
+`LICENSE`.
 
 Other material, under its own terms:
 
