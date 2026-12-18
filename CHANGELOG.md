@@ -48,6 +48,9 @@ early development: anything may change between them.
   is `docker compose run --rm app render`.
 - A new `keys` volume holds the editor's encryption key. `docker compose down -v`
   deletes it too.
+- The documentation moved from README.md to pages in `docs/`: how to edit the site, run
+  it and test it, the content format, what the site and editor do, and security.
+  README.md links to each.
 - The license is now the PolyForm Noncommercial License 1.0.0: commercial use isn't
   allowed, and shared copies must include the license and a credit to this project.
 

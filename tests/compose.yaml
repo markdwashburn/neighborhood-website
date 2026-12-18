@@ -1,5 +1,5 @@
 # Test containers, used only together with the main file: run them as described in
-# README.md › Run the tests.
+# docs/run-the-tests.md.
 # Paths below are relative to the project folder (where compose.yaml is).
 
 # A separate project: tests run their own copy of the site and never touch a running one.

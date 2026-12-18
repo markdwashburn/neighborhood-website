@@ -88,8 +88,8 @@ networks:
 
 volumes:
   # The database and images: the site's content and its editors' accounts. Only
-  # "app" uses it. Unlike "public", it can't be rebuilt: back it up (README › Back
-  # up and restore).
+  # "app" uses it. Unlike "public", it can't be rebuilt: back it up (docs/run-the-site.md ›
+  # Back up the site).
   data:
   # The key that encrypts the editors' authenticator secrets in the database. Kept
   # apart from "data" and out of backups, so a copy of the database alone can't

@@ -2,7 +2,7 @@
 
 ## Checks
 
-- [ ] The tests pass locally (README.md › Run the tests).
+- [ ] The tests pass locally (`docs/run-the-tests.md`).
 - [ ] `CHANGELOG.md` has an entry under "Unreleased", if users would notice the change.
 - [ ] Releasing? The new version heading follows SemVer (breaking change: major; new
       feature: minor; fix: patch).

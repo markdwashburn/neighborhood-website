@@ -169,7 +169,7 @@ func (s *Store) changePublished(ctx context.Context, itemID, base, author int64,
 }
 
 // DiscardDraft throws the item's draft away, leaving what's on the site as it
-// is. An item that was never on the site disappears from the editor; its versions
+// is. An item that isn't on the site disappears from the editor; its versions
 // stay in the database.
 func (s *Store) DiscardDraft(ctx context.Context, itemID, base, author int64, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {

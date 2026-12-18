@@ -1,0 +1,84 @@
+# Edit the site
+
+The editor is where you change what the site says. It has its own address: the
+site's name with `edit.` in front, such as `https://edit.example.org`. The person who
+runs the site gives you a sign-up link to get started.
+
+For the exact rules behind each step (what's allowed, what's refused and why), see
+[Behavior](behavior.md).
+
+## Set up your sign-in
+
+You need an authenticator app on your phone: any app that shows six-digit codes that
+change every 30 seconds.
+
+1. Open the sign-up link you were sent. It works once, for one hour.
+1. Choose a password of at least 12 characters, and type it twice.
+1. In your authenticator app, add an account by scanning the QR code on the page. If
+   you can't scan it, type the key shown under it into the app.
+1. Enter the six-digit code the app now shows, and select **Finish**.
+1. Save the ten recovery codes somewhere safe. They are shown only once. Each one
+   works once, in place of an authenticator code, when your phone isn't at hand.
+   Then go to sign in.
+
+## Sign in
+
+1. Open the editor's address.
+1. Enter your email address, your password, and the six-digit code your
+   authenticator app is showing (or a recovery code).
+
+You are signed out after 2 hours without use, and 8 hours after signing in. If you
+lose your authenticator and your recovery codes, or forget your password, ask the
+person who runs the site to start your sign-in over.
+
+## Change the general text, an event or a news item
+
+1. In the editor's list, select the item. "Site name, introduction and links" is
+   the site's general text.
+1. Change the fields. The introduction and news text can use light formatting,
+   described under the field.
+1. Select **Save draft**. Nothing on the site changes yet. The page shows a preview
+   of the formatted text (for an event, its date line).
+1. When it looks right, select **Save and publish**. The site shows the change right
+   away.
+
+If a field has a problem, nothing is saved: the page lists what to fix and marks the
+fields.
+
+## Add an event or a news item
+
+1. In the editor's list, select **Add an event** or **Add a news item**.
+1. Fill in the fields, then select **Save draft** or **Save and publish**.
+
+## Take an event or a news item off the site
+
+1. Open the item.
+1. Under "Other actions", select **Take off the site**.
+
+The item stays in the editor as a draft, so you can publish it again later.
+
+## Discard changes you haven't published
+
+1. Open the item.
+1. Under "Other actions", select **Discard this draft**.
+
+The site keeps showing the published version. An item that isn't on the site is
+removed from the editor.
+
+## Go back to an earlier version
+
+1. Open the item and select **History**.
+1. Find the version you want and select **Copy this version into the draft**.
+1. Check the draft, then select **Save and publish**.
+
+## If your save is refused
+
+- **"Someone else changed this while you were editing":** copy your text somewhere
+  safe, open the item again, and make your changes to the newer version.
+- **"You're signed out":** the page shows the text you typed. Copy it, sign in, and
+  paste it back into the form.
+
+## What the editor can't change yet
+
+The photo, the site's address and the time zone. The person who runs the site
+changes those with a content folder: see [Run the site](run-the-site.md).
