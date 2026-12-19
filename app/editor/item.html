@@ -7,10 +7,13 @@
     </ul>
     {{- end}}
     {{- if .Item.ID}}
-    <p class="meta">{{.Status}}. Last saved {{.SavedAt}}{{with .Item.SavedBy}} by {{.}}{{end}}. <a href="/items/{{.Item.ID}}/history">History</a></p>
+    <p class="meta item-links">{{.Status}}. Last saved {{.SavedAt}}{{with .Item.SavedBy}} by {{.}}{{end}}. <a href="/items/{{.Item.ID}}/preview">{{if .Item.Draft}}Preview and publish{{else}}Preview{{end}}</a> · <a href="/items/{{.Item.ID}}/history">History</a></p>
     {{- end}}
     <form method="post" action="{{if .Item.ID}}/items/{{.Item.ID}}{{else}}/new/{{.Item.Kind}}{{end}}">
       <input type="hidden" name="base" value="{{.Item.Current}}">
+      {{- with .NewToken}}
+      <input type="hidden" name="token" value="{{.}}">
+      {{- end}}
       {{- range .Fields}}
       <p>
         <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="meta">(optional)</span>{{end}}</label>
@@ -28,40 +31,32 @@
       </p>
       {{- end}}
       <p class="buttons">
-        <button type="submit" name="action" value="save">Save draft</button>
-        {{- if .CanPublish}}
-        <button type="submit" name="action" value="publish">Save and publish</button>
-        {{- end}}
+        <button type="submit" name="action" value="save">Save and preview</button>
+        <span class="meta">Saves a draft and shows a preview. You publish from there.</span>
       </p>
     </form>
-    {{- if .Preview}}
-
-    <h2>Preview</h2>
-    <div class="preview text">
-      {{.Preview}}
-    </div>
-    {{- end}}
-    {{- if or .Item.Draft .CanTakeDown}}
+    {{- if or .Item.Draft .CanUnpublish}}
 
     <h2>Other actions</h2>
     {{- if .Item.Draft}}
     <form method="post" action="/items/{{.Item.ID}}">
       <input type="hidden" name="base" value="{{.Item.Current}}">
-      <p><button type="submit" name="action" value="discard" class="quiet">Discard this draft</button>
-        <span class="meta">{{if .Item.Published}}The site keeps showing the published version.{{else}}This item isn't on the site, so it disappears from the editor.{{end}}</span></p>
+      <p><button type="submit" name="action" value="discard" class="quiet">Discard draft</button>
+        <span class="meta">{{if .Item.Published}}The site keeps showing the published version.{{else}}This item isn't published, so discarding the draft deletes the item.{{end}}</span></p>
     </form>
     {{- end}}
-    {{- if .CanTakeDown}}
+    {{- if .CanUnpublish}}
     <form method="post" action="/items/{{.Item.ID}}">
       <input type="hidden" name="base" value="{{.Item.Current}}">
-      <p><button type="submit" name="action" value="takedown" class="quiet">Take off the site</button>
-        <span class="meta">It's kept here as a draft.</span></p>
+      <p><button type="submit" name="action" value="takedown" class="quiet">Unpublish</button>
+        <span class="meta">Removes it from the site. It's kept here as a draft.</span></p>
     </form>
     {{- end}}
     {{- end}}
-    <p><a href="/">Back to all content</a></p>
 {{- end}}
 
 {{- /* What an input needs besides its name and value: whether it's required, and
        which texts below it describe it. */ -}}
 {{define "attrs"}}{{if .Required}} required{{end}}{{if .Problem}} aria-invalid="true"{{end}}{{if or .Help .Problem}} aria-describedby="{{if .Problem}}p-{{.Name}} {{end}}{{if .Help}}h-{{.Name}}{{end}}"{{end}}{{end}}
+{{define "back"}}
+    <p class="back"><a href="/">Back to Site content</a></p>{{end}}

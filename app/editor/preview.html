@@ -1,0 +1,29 @@
+{{define "main" -}}
+    <p class="meta">{{.Status}}.{{if .Item.Draft}} This is the saved draft. Nothing changes on the site until you publish it.{{else}} This is the version on the site.{{end}}</p>
+    <div class="preview">
+      {{- with .Line}}
+      <div class="text">{{.}}</div>
+      {{- end}}
+      <dl class="shown">
+        {{- range .Fields}}
+        <dt>{{.Label}}</dt>
+        {{- if .HTML}}
+        <dd class="text">{{.HTML}}</dd>
+        {{- else}}
+        <dd>{{.Value}}</dd>
+        {{- end}}
+        {{- end}}
+      </dl>
+    </div>
+    {{- if .CanPublish}}
+    <form method="post" action="/items/{{.Item.ID}}">
+      <input type="hidden" name="base" value="{{.Item.Current}}">
+      <p class="buttons">
+        <button type="submit" name="action" value="publish">Publish</button>
+        <a href="/items/{{.Item.ID}}">Keep editing</a>
+      </p>
+    </form>
+    {{- end}}
+{{- end}}
+{{define "back"}}
+    <p class="back"><a href="/items/{{.Item.ID}}">Back to this item</a></p>{{end}}

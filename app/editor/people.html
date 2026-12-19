@@ -1,10 +1,33 @@
 {{define "main" -}}
-    <p>Everyone who can sign in to the editor, or could before.</p>
-    <ul class="items">
-      {{- range .People}}
-      <li><a href="/people/{{.ID}}">{{.Name}}</a>{{if .You}} (you){{end}} <span class="meta">{{.Email}} · {{.Role}} · {{.Status}}</span></li>
+    <p class="add"><a href="/people/new">Invite someone</a></p>
+    <section class="panel" aria-labelledby="admins-heading">
+      <h2 id="admins-heading">Admins</h2>
+      <p class="meta">Can change and publish content, invite people and change their accounts.</p>
+      {{- template "people" .Admins}}
+    </section>
+    <section class="panel" aria-labelledby="editors-heading">
+      <h2 id="editors-heading">Editors</h2>
+      <p class="meta">Can change and publish content.</p>
+      {{- if .Editors}}
+      {{- template "people" .Editors}}
+      {{- else}}
+      <p>No editors yet.</p>
       {{- end}}
-    </ul>
-    <p><a href="/people/new">Invite someone</a></p>
-    <p><a href="/">Back to the editor's start page</a></p>
+    </section>
+{{- end}}
+{{- /* The people with one role, each with where their account stands. */ -}}
+{{define "people"}}
+      <table class="people">
+        <thead>
+          <tr><th scope="col">Person</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+          {{- range .}}
+          <tr>
+            <th scope="row"><a href="/people/{{.ID}}">{{.Name}}</a>{{if .You}} (you){{end}} <span class="meta">{{.Email}}</span></th>
+            <td>{{template "status" .}}</td>
+          </tr>
+          {{- end}}
+        </tbody>
+      </table>
 {{- end}}

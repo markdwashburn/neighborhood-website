@@ -1,14 +1,122 @@
 /* The editor's pages. Adds to the site's style.css, which the editor also loads so
-   that it shares the site's colors and type: forms, messages and lists. */
-.editor {
-  padding-block: 2.5rem;
+   that it shares the site's colors and type: header, forms, messages, lists. */
+:root {
   --error: light-dark(#b3261e, #ffb4ab);
   --error-bg: light-dark(#fdecea, #3a1512);
+  --ok-text: light-dark(#1e4a2a, #b5e3bd);
+  --ok-bg: light-dark(#dcefe0, #1f3a26);
+  --wait-text: light-dark(#6b4500, #f5d48a);
+  --wait-bg: light-dark(#fbe9c6, #3d2e0d);
+  --off-text: light-dark(#444b45, #c2c8c3);
+  --off-bg: light-dark(#e6e4dd, #2a302b);
 }
-/* The icon and name in the header link back to the editor's start page. */
+/* For screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header: the name (a link to Site content), where you can go, who you are. */
+.header-inner { gap: 0.25rem 2rem; padding-block: 0.75rem; }
 a.site-name:hover { text-decoration: underline 2px; }
+.site-header nav { margin-right: auto; }
+.site-header nav a { display: inline-block; padding-block: 0.6rem; }
+.site-header nav a[aria-current] { color: var(--brand); font-weight: 600; text-decoration: underline 2px; }
+/* Who is signed in, and the way out, at the top right of every signed-in page. */
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.account button { min-height: 2.75rem; padding-block: 0.35rem; }
+
+/* On a phone: the name and Sign out share the first row, the navigation gets the
+   second, and the person's name (also on Your account) is left to screen readers. */
+@media (max-width: 47.99rem) {
+  .header-inner { gap: 0 1rem; padding-block: 0.5rem; }
+  .site-name { flex: 1; font-size: 1.15rem; }
+  .site-name .where { display: none; }
+  .account { order: 1; }
+  .site-header nav { order: 2; flex-basis: 100%; }
+  .account .meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Page */
+.editor { padding-block: 2rem 3rem; }
 .editor h1 { font-size: 2rem; }
 .editor h2 { margin: 2rem 0 0.75rem; font-size: 1.35rem; }
+/* The way back, above the page's heading. */
+.back { margin: 0 0 0.75rem; }
+.back a::before { content: "← "; }
+/* Links that stand alone, or sit in an item's status line, get a taller area to tap. */
+.editor p > a:only-child, .problem-list a, .item-links a { display: inline-block; padding-block: 0.5rem; }
+/* A link that adds something new. */
+.add a::before { content: "+ "; }
+
+/* A group of things that belong together. */
+.panel {
+  max-width: 44rem;
+  margin-top: 1.5rem;
+  padding: 1.25rem 1.5rem;
+  border: var(--rule);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+.panel > h2 { margin-top: 0; }
+.panel > :last-child, .panel form:last-child p:last-child { margin-bottom: 0; }
+.panel.warning { border-color: var(--error); }
+
+/* Rows in a panel: a link on the left, its status on the right. */
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.4rem;
+  border-top: var(--rule);
+}
+.rows a { display: inline-block; padding-block: 0.5rem; font-weight: 600; }
+.rows .meta { margin-left: 0.5rem; }
+
+/* A status: words on a tint, shaped so it isn't mistaken for a button. Grey
+   ("off") unless it's marked ok or wait. */
+.tag {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 0.25rem;
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.tag.ok { background: var(--ok-bg); color: var(--ok-text); }
+.tag.wait { background: var(--wait-bg); color: var(--wait-text); }
+
+/* Key facts: a label and its value. */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1.5rem; max-width: 44rem; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* People */
+.people { width: 100%; max-width: 44rem; margin-top: 0.5rem; border-collapse: collapse; }
+.people th, .people td { padding: 0.6rem 0.75rem 0.6rem 0; border-top: var(--rule); text-align: left; vertical-align: top; }
+.people thead th { border-top: 0; color: var(--muted); font-size: 1rem; font-weight: 400; }
+.people tbody th { font-weight: 400; }
+.people tbody a { display: inline-block; padding-block: 0.5rem; font-weight: 600; }
+.people .meta { display: block; overflow-wrap: anywhere; }
+
+/* What each role can do, under the role chooser. */
+.roles { max-width: 34rem; margin-top: 0.9rem; border-collapse: collapse; font-size: 1rem; }
+.roles caption { padding-bottom: 0.25rem; color: var(--muted); text-align: left; }
+.roles th, .roles td { padding: 0.4rem 1.25rem 0.4rem 0; border-top: var(--rule); text-align: left; }
+.roles thead th, .roles thead td { border-top: 0; }
+.roles tbody th { font-weight: 400; }
+.roles td { font-weight: 600; }
+.roles td.no { color: var(--muted); font-weight: 400; }
+
+/* Forms */
 .editor form p { margin: 0 0 1.25rem; }
 .editor label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
 .editor input, .editor textarea, .editor select {
@@ -16,6 +124,7 @@ a.site-name:hover { text-decoration: underline 2px; }
   box-sizing: border-box; /* so the padding doesn't push it past a narrow screen */
   width: 100%;
   max-width: 24rem;
+  min-height: 2.9rem;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--muted);
   border-radius: 0.375rem;
@@ -32,17 +141,10 @@ a.site-name:hover { text-decoration: underline 2px; }
 .editor [aria-invalid="true"] { border: 2px solid var(--error); background: var(--error-bg); }
 .problem-list { max-width: 44rem; margin: 0 0 1.5rem; padding-left: 1.25rem; }
 .problem-list a { color: var(--error); font-weight: 600; }
-.buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.items { padding-left: 1.25rem; }
-.items li { margin-bottom: 0.5rem; }
-.items .meta { display: block; }
-/* Links that stand alone get a taller area to tap. */
-.items a, .problem-list a, .editor p > a:only-child { display: inline-block; padding-block: 0.25rem; }
-.preview { max-width: 44rem; padding: 0.25rem 1rem; border: var(--rule); border-radius: 0.375rem; }
-.versions > li { margin-bottom: 1.5rem; padding-bottom: 0.5rem; border-bottom: var(--rule); }
-.versions dt { font-weight: 600; }
-.versions dd { margin: 0 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mark { font-weight: 600; }
+
+/* Buttons: one filled button for a page's main action; outlined for the rest;
+   outlined in red for one that removes access. */
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
 .editor button, .account button {
   padding: 0.6rem 1.25rem;
   border: 1px solid var(--brand);
@@ -54,8 +156,10 @@ a.site-name:hover { text-decoration: underline 2px; }
   cursor: pointer;
 }
 button.quiet { background: transparent; color: var(--brand); }
-/* Who is signed in, and the way out, at the top right of every signed-in page. */
-.account { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+button.danger { border-color: var(--error); background: transparent; color: var(--error); }
+.editor button:hover, .account button:hover { text-decoration: underline; }
+
+/* Messages at the top of a page: what just worked, or what went wrong. */
 .problem, .notice {
   max-width: 44rem;
   padding: 0.75rem 1rem;
@@ -64,6 +168,19 @@ button.quiet { background: transparent; color: var(--brand); }
   font-weight: 600;
 }
 .problem { border-left-color: var(--error); background: var(--error-bg); color: var(--error); }
+
+/* Content pages: preview and history */
+.preview { max-width: 44rem; padding: 0.25rem 1rem; border: var(--rule); border-radius: 0.375rem; }
+.versions > li { margin-bottom: 1.5rem; padding-bottom: 0.5rem; border-bottom: var(--rule); }
+.shown dt { font-weight: 600; }
+.shown dd { margin: 0 0 0.5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Formatted text, shown as the site shows it. */
+.shown dd.text { white-space: normal; }
+.shown dd.text > :first-child { margin-top: 0; }
+.shown dd.text h2 { margin: 1rem 0 0; font-size: 1.05rem; }
+.mark { font-weight: 600; }
+
+/* Setting up a sign-in */
 .qr { border: 0.75rem solid #fff; }
 .key, .codes code { font-size: 1.1rem; letter-spacing: 0.05em; overflow-wrap: anywhere; }
 .codes { columns: 2; max-width: 24rem; padding-left: 1.25rem; }

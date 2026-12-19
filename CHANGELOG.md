@@ -17,16 +17,21 @@ early development: anything may change between them.
   `create-admin` command, which prints a one-time sign-up link. Sessions end after
   2 hours without use, and 8 hours after signing in.
 - Editing in the editor: the site's general text, events and news, with drafts, a
-  preview, publishing, taking items off the site, and a history of every version that
-  earlier versions can be restored from.
+  preview page that a saved draft is published from, unpublishing, and a history of
+  every version that earlier versions can be restored from. Formatted text, tables
+  included, is shown in the preview and the history as the site shows it.
 - A People page for admins: invite someone (the page shows a one-time sign-up link
-  to send them), make a new link, start someone's sign-in over, change a role, and
-  turn an account off or on.
+  to send them), make a new link, reset someone's sign-in, change a role, and
+  deactivate or reactivate an account.
 - Everyone can change their own password and get new recovery codes.
 - Changing accounts, passwords or recovery codes asks for the password and an
   authenticator code again when the last check is more than 10 minutes old.
 - A browser you've signed in from keeps its own count of failed sign-ins, so someone
   failing on purpose with your email address no longer makes you wait there.
+- A clearer editor: the same links at the top of every page (Site content, People,
+  Your account, Sign out) with the current one marked, a way back above each page's
+  heading, a Your account page, a table of people, and a status tag on every item
+  and person.
 - Light formatting (Markdown) in the introduction and in news text: paragraphs, bold,
   italic, lists, links, subheadings and simple tables. Anything else is refused with
   a message.

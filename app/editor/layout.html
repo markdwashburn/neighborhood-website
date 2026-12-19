@@ -12,9 +12,18 @@
   <header class="site-header">
     <div class="wrap header-inner">
       {{- if .User}}
-      <a class="site-name" href="/">{{template "icon"}}{{.SiteName}} editor</a>
+      <a class="site-name" href="/">{{template "icon"}}{{.SiteName}}<span class="where"> editor</span></a>
+      <nav aria-label="Editor">
+        <ul>
+          <li><a href="/"{{if eq .Nav "content"}} aria-current="true"{{end}}>Site content</a></li>
+          {{- if .User.ManagesUsers}}
+          <li><a href="/people"{{if eq .Nav "people"}} aria-current="true"{{end}}>People</a></li>
+          {{- end}}
+          <li><a href="/account"{{if eq .Nav "account"}} aria-current="true"{{end}}>Your account</a></li>
+        </ul>
+      </nav>
       <form class="account" method="post" action="/logout">
-        <span class="meta">Signed in as {{.User.Name}}</span>
+        <span class="meta"><span class="visually-hidden">Signed in as </span>{{.User.Name}}</span>
         <button type="submit" class="quiet">Sign out</button>
       </form>
       {{- else}}
@@ -24,6 +33,7 @@
   </header>
 
   <main id="main" class="wrap editor">
+    {{- block "back" .}}{{end}}
     <h1>{{.Title}}</h1>
     {{- with .Problem}}
     <p class="problem" role="alert">{{.}}</p>
@@ -39,10 +49,20 @@
 {{define "role" -}}
 <label for="role">Role</label>
         <select id="role" name="role" aria-describedby="role-help">
-          <option value="editor"{{if eq . "editor"}} selected{{end}}>editor</option>
-          <option value="admin"{{if eq . "admin"}} selected{{end}}>admin</option>
+          <option value="editor"{{if eq . "editor"}} selected{{end}}>Editor</option>
+          <option value="admin"{{if eq . "admin"}} selected{{end}}>Admin</option>
         </select>
-        <span id="role-help" class="meta">An editor changes and publishes content. An admin can also invite people and change their accounts.</span>
+        <table class="roles">
+          <caption id="role-help">What each role can do</caption>
+          <thead>
+            <tr><td></td><th scope="col">Editor</th><th scope="col">Admin</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Change content and save drafts</th><td>Yes</td><td>Yes</td></tr>
+            <tr><th scope="row">Publish and unpublish</th><td>Yes</td><td>Yes</td></tr>
+            <tr><th scope="row">Invite people and change their accounts</th><td class="no">No</td><td>Yes</td></tr>
+          </tbody>
+        </table>
 {{- end}}
 
 {{/* The site's icon, the same one as in the public site's header. */}}
@@ -50,4 +70,9 @@
 <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
   <path fill="currentColor" d="M21 3c-9.5 0-17 4.5-17 12.5 0 1.6.4 3 1.1 4.2L3 21.8 4.2 23l2.1-2.1c1.2.7 2.6 1.1 4.2 1.1C18.5 22 21 13 21 3Zm-10.5 17c-1 0-2-.3-2.8-.7l6.6-6.6-1.4-1.4-6.6 6.6c-.4-.8-.7-1.8-.7-2.9C5.6 9.3 11.4 5.4 19 5c-.4 8.6-3 15-8.5 15Z"/>
 </svg>
+{{- end}}
+
+{{/* A person's sign-in status, as a tag: words, never color alone. */}}
+{{define "status" -}}
+<span class="tag {{.Tone}}">{{.Status}}</span>
 {{- end}}

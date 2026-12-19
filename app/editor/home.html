@@ -1,47 +1,53 @@
 {{define "main" -}}
+    {{- if .Behind}}
+    <section class="panel warning" aria-labelledby="behind-heading">
+      <h2 id="behind-heading">The site is out of date</h2>
+      <p>A published change was saved, but the site's pages couldn't be updated, so visitors still see the old ones. Tell the person who runs the site.</p>
+    </section>
+    {{- end}}
     <p>Changes are saved as drafts first. Nothing appears on the site until you publish it.</p>
 
-    <h2>General text</h2>
-    {{- with .SiteItem}}
-    <ul class="items">
-      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.Status}}</span></li>
-    </ul>
-    {{- end}}
-
-    <h2>Events</h2>
-    {{- if .Events}}
-    <ul class="items">
-      {{- range .Events}}
-      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.When}} · {{.Status}}</span></li>
+    <section class="panel" aria-labelledby="general-heading">
+      <h2 id="general-heading">General text</h2>
+      {{- with .SiteItem}}
+      <ul class="rows">
+        {{template "row" .}}
+      </ul>
       {{- end}}
-    </ul>
-    {{- else}}
-    <p>No events yet.</p>
-    {{- end}}
-    <p><a href="/new/event">Add an event</a></p>
+    </section>
 
-    <h2>News</h2>
-    {{- if .News}}
-    <ul class="items">
-      {{- range .News}}
-      <li><a href="/items/{{.ID}}">{{.Title}}</a> <span class="meta">{{.When}} · {{.Status}}</span></li>
+    <section class="panel" aria-labelledby="events-heading">
+      <h2 id="events-heading">Events</h2>
+      {{- if .Events}}
+      <ul class="rows">
+        {{- range .Events}}
+        {{template "row" .}}
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p>No events yet.</p>
       {{- end}}
-    </ul>
-    {{- else}}
-    <p>No news yet.</p>
-    {{- end}}
-    <p><a href="/new/news">Add a news item</a></p>
+      <p class="add"><a href="/new/event">Add an event</a></p>
+    </section>
 
-    <h2>Your account</h2>
-    <p>You're signed in as {{.User.Name}} ({{.User.Email}}), with the role "{{.User.Role}}".</p>
-    <ul class="items">
-      <li><a href="/account/password">Change your password</a></li>
-      <li><a href="/account/codes">Get new recovery codes</a></li>
-      {{- if .User.ManagesUsers}}
-      <li><a href="/people">People</a> <span class="meta">Invite someone or change an account.</span></li>
+    <section class="panel" aria-labelledby="news-heading">
+      <h2 id="news-heading">News</h2>
+      {{- if .News}}
+      <ul class="rows">
+        {{- range .News}}
+        {{template "row" .}}
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p>No news yet.</p>
       {{- end}}
-    </ul>
-    <form method="post" action="/logout-everywhere">
-      <p><button type="submit" class="quiet">Sign out on every device</button></p>
-    </form>
+      <p class="add"><a href="/new/news">Add a news item</a></p>
+    </section>
+{{- end}}
+{{- /* One item in a list: its title, when it is, and whether it's on the site. */ -}}
+{{define "row" -}}
+<li>
+          <span><a href="/items/{{.ID}}">{{.Title}}</a>{{with .When}} <span class="meta">{{.}}</span>{{end}}</span>
+          <span class="tag {{.Tone}}">{{.Status}}</span>
+        </li>
 {{- end}}

@@ -65,7 +65,7 @@ func TestInvite(t *testing.T) {
 	if !strings.HasPrefix(m[0], e.url+"/enroll/") {
 		t.Errorf("the link %q isn't at the editor's own address %q", m[0], e.url)
 	}
-	if _, page := e.get(e.personPath("kim@example.org")); !strings.Contains(page, "set up their sign-in") {
+	if _, page := e.get(e.personPath("kim@example.org")); !strings.Contains(page, "Invited, not set up yet") {
 		t.Error("the new person's page doesn't say they haven't enrolled yet")
 	}
 
@@ -158,7 +158,7 @@ func TestChangePerson(t *testing.T) {
 	res, _ = e.get(waiting)
 	wantStatus(t, "the sign-up link of an account that's off", res, http.StatusNotFound)
 	res, page := e.post(patPage, url.Values{"action": {"off"}})
-	if res.StatusCode != http.StatusOK || !strings.Contains(page, "turned off") {
+	if res.StatusCode != http.StatusOK || !strings.Contains(page, "Deactivated") {
 		t.Errorf("turning off: status %d", res.StatusCode)
 	}
 	res, _ = e.post(patPage, url.Values{"action": {"off"}})

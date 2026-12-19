@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -62,6 +64,13 @@ type Server struct {
 	now    func() time.Time
 	log    *slog.Logger
 	pages  map[string]*template.Template
+	// added remembers which item each "new item" form made, by the form's token.
+	// A form sent a second time (after the browser's Back button, say) then saves
+	// to that item, not to a second one. Forgotten at a restart, which is fine: it
+	// only matters for a form that's still open.
+	addedMu sync.Mutex
+	added   map[string]int64
+	behind  atomic.Bool // a published change was saved, but the site's pages couldn't be written
 }
 
 // NewServer returns the editor for the site at editorURL, such as
@@ -72,8 +81,8 @@ func NewServer(st *Store, sealer *Sealer, editorURL string, data, out *os.Root, 
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{st: st, sealer: sealer, base: base, host: host, data: data, out: out, now: time.Now, log: log, pages: map[string]*template.Template{}}
-	for _, name := range []string{"login", "enroll", "codes", "home", "item", "history", "message", "confirm", "people", "person", "invite", "password", "newcodes"} {
+	s := &Server{st: st, sealer: sealer, base: base, host: host, data: data, out: out, now: time.Now, log: log, pages: map[string]*template.Template{}, added: map[string]int64{}}
+	for _, name := range []string{"login", "enroll", "codes", "home", "item", "preview", "history", "message", "confirm", "people", "person", "invite", "password", "newcodes", "account"} {
 		t, err := template.ParseFS(editorFiles, "editor/layout.html", "editor/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("editor pages: %w", err)
@@ -111,14 +120,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout-everywhere", s.logoutEverywhere)
 	mux.HandleFunc("GET /items/{id}", s.editForm)
 	mux.HandleFunc("POST /items/{id}", s.saveItem)
+	mux.HandleFunc("GET /items/{id}/preview", s.preview)
 	mux.HandleFunc("GET /items/{id}/history", s.history)
-	mux.HandleFunc("POST /items/{id}/history", s.copyVersion)
+	mux.HandleFunc("POST /items/{id}/history", s.restoreVersion)
 	mux.HandleFunc("GET /new/{kind}", s.newItemForm)
 	mux.HandleFunc("POST /new/{kind}", s.saveItem)
 	mux.HandleFunc("GET /enroll/{token}", s.enrollForm)
 	mux.HandleFunc("POST /enroll/{token}", s.enroll)
 	mux.HandleFunc("GET /confirm", s.confirmForm)
 	mux.HandleFunc("POST /confirm", s.confirm)
+	mux.HandleFunc("GET /account", s.account)
 	mux.HandleFunc("GET /account/password", s.passwordForm)
 	mux.HandleFunc("POST /account/password", s.changePassword)
 	mux.HandleFunc("GET /account/codes", s.codesForm)
@@ -177,6 +188,7 @@ type view struct {
 	User     *User  // the signed-in person, if any
 	Problem  string // what went wrong with the form, if anything
 	Notice   string // what just worked, if anything
+	Nav      string // which of the header's links this page belongs under, if any
 }
 
 func (v *view) common() *view { return v }
@@ -196,11 +208,26 @@ type messageView struct {
 // render writes one page. A page that fails to build is a bug in a template.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, v editorPage) {
 	v.common().SiteName, _ = s.st.SiteInfo(r.Context())
+	v.common().Nav = navSection(r.URL.Path)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.pages[name].ExecuteTemplate(w, "layout.html", v); err != nil {
 		s.log.ErrorContext(r.Context(), "page failed", "page", name, "error", err.Error())
 	}
+}
+
+// navSection says which of the header's links a page belongs under: "content",
+// "people" or "account", or "" for a page that belongs under none.
+func navSection(path string) string {
+	switch {
+	case path == "/" || strings.HasPrefix(path, "/items/") || strings.HasPrefix(path, "/new/"):
+		return "content"
+	case strings.HasPrefix(path, "/people"):
+		return "people"
+	case strings.HasPrefix(path, "/account"):
+		return "account"
+	}
+	return ""
 }
 
 func (s *Server) message(w http.ResponseWriter, r *http.Request, status int, title, message string) {

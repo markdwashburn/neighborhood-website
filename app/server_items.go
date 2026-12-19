@@ -1,12 +1,11 @@
 package main
 
 // The editor's content pages: the list of everything on the site, and the page
-// for one item, with its form and a preview. What happens when a form is sent is in
-// server_editing.go.
+// for one item, with its form. What happens when a form is sent is in
+// server_editing.go; the item's preview is in server_preview.go.
 
 import (
 	"errors"
-	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 // homeView is the list of content.
 type homeView struct {
 	view
+	Behind   bool // the site's pages are older than what's published, shown to people who publish
 	SiteItem *listed
 	Events   []listed
 	News     []listed
@@ -25,14 +25,13 @@ type homeView struct {
 // itemView is one item's form.
 type itemView struct {
 	view
-	Item        *Item
-	Status      string
-	SavedAt     string
-	Fields      []field
-	Preview     template.HTML
-	CanPublish  bool
-	CanTakeDown bool // it's on the site, and isn't the general text, which always is
-	Invalid     bool // some fields have problems, listed above the form
+	Item         *Item
+	Status       string
+	SavedAt      string
+	Fields       []field
+	CanUnpublish bool   // it's on the site, and isn't the general text, which always is
+	NewToken     string // for a new item: names this form, so sending it twice makes one item
+	Invalid      bool   // some fields have problems, listed above the form
 }
 
 // listed is one line in the editor's list of content.
@@ -41,16 +40,29 @@ type listed struct {
 	Title  string
 	When   string // an event's start or a news item's date, for sorting and display
 	Status string
+	Tone   string // how the status looks: "ok", "wait" or "off"
 }
 
 func itemStatus(it Item) string {
 	switch {
 	case it.Published == 0:
-		return "Draft, not on the site"
+		return "Draft"
 	case it.Draft != 0:
-		return "On the site, with changes that aren't published"
+		return "Published, with unpublished changes"
 	}
-	return "On the site"
+	return "Published"
+}
+
+// itemTone is how an item's status looks in a list: on the site as it is,
+// waiting on something, or not on the site.
+func itemTone(it Item) string {
+	switch {
+	case it.Published == 0:
+		return "off"
+	case it.Draft != 0:
+		return "wait"
+	}
+	return "ok"
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -63,14 +75,15 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := &homeView{view: view{Title: "Editor", User: user, Notice: notices[r.URL.Query().Get("done")]}}
+	v := &homeView{view: view{Title: "Site content", User: user, Notice: notices[r.URL.Query().Get("done")]},
+		Behind: s.behind.Load() && user.Role.Can(PermPublish)}
 	for _, it := range items {
 		vals, err := forms[it.Kind].values(it.Data)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		line := listed{ID: it.ID, Title: vals["title"], Status: itemStatus(it)}
+		line := listed{ID: it.ID, Title: vals["title"], Status: itemStatus(it), Tone: itemTone(it)}
 		switch it.Kind {
 		case kindSite:
 			line.Title = "Site name, introduction and links"
@@ -91,12 +104,12 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 // notices are the confirmations shown after a change, chosen by the "done" value
 // in the address the browser is sent to.
 var notices = map[string]string{
-	"saved":     "Draft saved. It isn't on the site until you publish it.",
+	"saved":     "Draft saved.",
 	"published": "Published. The site now shows this version.",
 	"discarded": "Draft discarded.",
-	"down":      "Taken off the site. It's kept as a draft, so you can publish it again.",
-	"restored":  "The earlier version is now this item's draft. Check it, then publish.",
-	"same":      "Nothing was changed, so there was nothing to publish.",
+	"down":      "Unpublished: it's no longer on the site. It's kept as a draft, so you can publish it again.",
+	"restored":  "Restored as a draft. Check it, then publish.",
+	"same":      "Nothing new to publish.",
 }
 
 const savedAtLayout = longDate + " at 3:04 PM"
@@ -124,10 +137,15 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, status int, us
 	v := &itemView{
 		view: view{Title: "New " + strings.ToLower(f.title()), User: user, Problem: problem,
 			Notice: notices[r.URL.Query().Get("done")]},
-		Item: it, Fields: f.fields(vals, c.problems), Preview: c.preview,
-		CanPublish: user.Role.Can(PermPublish), Invalid: len(c.problems) > 0,
+		Item: it, Fields: f.fields(vals, c.problems),
+		Invalid: len(c.problems) > 0,
 	}
-	v.CanTakeDown = v.CanPublish && it.Published != 0 && it.Kind != kindSite
+	v.CanUnpublish = user.Role.Can(PermPublish) && it.Published != 0 && it.Kind != kindSite
+	if it.ID == 0 {
+		if v.NewToken = r.PostFormValue("token"); v.NewToken == "" || len(v.NewToken) > 64 {
+			v.NewToken = newToken()
+		}
+	}
 	if it.ID != 0 {
 		v.Title, v.Status, v.SavedAt = f.title(), itemStatus(*it), it.SavedAt.In(s.showIn(r)).Format(savedAtLayout)
 	}
@@ -139,7 +157,7 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, status int, us
 
 // storedItemPage shows an item's form with its stored fields, and a problem if
 // there was one: the page for opening an item, and the answer when a button that
-// sends no fields (discard, take down) didn't work.
+// sends no fields (publish, discard, unpublish) didn't work.
 func (s *Server) storedItemPage(w http.ResponseWriter, r *http.Request, status int, user *User, it *Item, problem string) {
 	f := forms[it.Kind]
 	vals, err := f.values(it.Data)
@@ -147,7 +165,7 @@ func (s *Server) storedItemPage(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, r, err)
 		return
 	}
-	c, err := f.check(vals, it.Data, s.siteZone(r)) // for the preview
+	c, err := f.check(vals, it.Data, s.siteZone(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return

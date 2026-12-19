@@ -75,12 +75,12 @@ people, and change their accounts.
 - Inviting takes a name, an email address and a role, and shows a sign-up link once.
   Nothing is emailed: the admin sends the link.
 - For someone who hasn't set up their sign-in, an admin can make a new link.
-- Starting a person's sign-in over removes their password, authenticator and recovery
+- Resetting a person's sign-in removes their password, authenticator and recovery
   codes, signs them out everywhere, forgets their browsers and shows a new link.
 - A role change applies from the person's next page.
-- Turning an account off signs the person out everywhere and cancels their sign-up
+- Deactivating an account signs the person out everywhere and cancels their sign-up
   link. Their password and authenticator are kept, and what they wrote keeps their
-  name. Turning it on again lets them sign in as before.
+  name. Reactivating it lets them sign in as before.
 - Accounts are never deleted.
 
 **Refused:**
@@ -91,12 +91,13 @@ people, and change their accounts.
   remains.
 - An invitation without a name, with something that isn't an email address, or for an
   address that already has an account.
-- A new link or a fresh start for an account that's turned off.
+- A new link or a fresh start for an account that's deactivated.
 
 ## Your own account
 
-**What it does:** Every signed-in person can change their password and get new
-recovery codes.
+**What it does:** The Your account page shows a person's name, email address and role. From it,
+every signed-in person can change their password, get new recovery codes, and sign
+out on every device.
 
 **Rules:**
 
@@ -124,7 +125,7 @@ password again.
 - A session ends after 2 hours without use.
 - A session ends 8 hours after signing in, however much it's used.
 - Signing out ends it at once. **Sign out on every device** ends all of the
-  person's sessions, and so does starting their sign-in over.
+  person's sessions, and so does resetting their sign-in.
 - The browser forgets the cookie when it's closed.
 - The browser sends the cookie only on requests that start from the editor itself.
   Arriving at the editor from a link on another site shows the sign-in page, even
@@ -147,16 +148,19 @@ editor shows.
 
 **Rules:**
 
-- **Save draft** stores the fields as a new version and makes it the draft. The site
-  doesn't change.
+- **Save and preview** stores the fields as a new version, makes it the draft, and
+  opens the item's preview. The site doesn't change.
 - Every save that stores fields adds a version. A version is never changed or
   removed.
-- The item's page shows a preview: the introduction or the news text as formatted,
-  or an event's date and time line.
-- **Discard this draft** drops the draft. An item that isn't on the site (never
-  published, or taken off it) is then gone from the editor; its versions stay in the
+- The preview page shows the item's saved fields for reading, with formatted text
+  as the site formats it and, for an event, its date and time line. It has no
+  fields to change.
+- **Discard draft** drops the draft. An item that isn't on the site (never
+  published, or unpublished) is then gone from the editor; its versions stay in the
   database.
 - A new news item starts with today's date in the site's time zone.
+- A new item's form sent twice (after the browser's Back button, say) saves to the
+  item it made the first time; it doesn't add a second one.
 - The photo, the site's address and the time zone aren't in any form, and are kept
   as they are.
 
@@ -172,45 +176,52 @@ editor shows.
 
 ## Publishing
 
-**What it does:** **Save and publish** saves the fields and makes that version the one the site shows.
-**Take off the site** removes an event or a news item from the site and keeps it as
+**What it does:** **Publish**, on the preview page of a saved draft, makes that draft the version the
+site shows.
+**Unpublish** removes an event or a news item from the site and keeps it as
 a draft.
 
 **Rules:**
 
 - Publishing rewrites the site's pages right away.
-- Before anything is published or taken down, the whole site is checked and built
+- Before anything is published or unpublished, the whole site is checked and built
   with the change in it. If that fails, the site doesn't change.
-- **Save and publish** with nothing changed publishes the existing draft. With no
-  draft either, it answers "Nothing was changed, so there was nothing to publish."
-  and writes the site's pages again.
-- The general text can't be taken off the site.
+- An item is always saved as a draft and previewed before it can be published. The
+  form has no publish button, and the preview has no fields, so what's published is
+  what the preview showed.
+- A new item that was never saved can't be published.
+- If a change is published but the site's pages can't be written, the editor says
+  the change is saved, and Site content shows "The site is out of date" to people
+  who can publish, until the pages are written: by the next publish that works, or
+  when the site is restarted.
+- The general text can't be unpublished.
 - Importing a content folder replaces everything on the site and drops every draft.
   The versions stay. The pages change when they're next built.
 
 **Refused:**
 
 - A change the whole site can't take, such as a second event with the same title and
-  start: "Saved as a draft, but not published: the site wouldn't be right with this
-  change."
+  start: "Not published: the site wouldn't be right with this change. It's still saved as
+  a draft."
 - If the pages can't be written after a change is saved: "Saved, but the site wasn't
-  updated". The site keeps showing its earlier pages until a publish succeeds.
+  updated". The site keeps showing its earlier pages until a later publish succeeds or the
+  site is restarted.
 
 ## History
 
 **What it does:** An item's history lists every saved version, newest first, with when it was saved
-and by whom, and marks the one on the site and the current draft.
+and by whom, and marks the published one and the current draft.
 
 **Rules:**
 
 - A version from a content folder is marked "from a content folder".
-- **Copy this version into the draft** saves that version's fields as a new version
+- **Restore as draft** saves that version's fields as a new version
   and makes it the draft. The site doesn't change until that draft is published.
 - Only the fields a form can change are copied.
 
 **Refused:**
 
-- Copying a version when someone else has changed the item since the history page
+- Restoring a version when someone else has changed the item since the history page
   was loaded.
 - A version that no longer passes the checks: the item's form opens with its fields
   and the problems, and nothing is saved.
@@ -286,8 +297,8 @@ content folder; the editor trims them), and a form over 128 KB.
 **Rules:**
 
 - It records sign-ins (and when a recovery code was used), sign-outs, sign-up links
-  made and used, sign-ins started over, accounts turned off and on, role changes,
-  password changes, new recovery codes, each "confirm it's you", each draft saved, publish, take-down and
+  made and used, sign-ins reset, accounts deactivated and reactivated, role changes,
+  password changes, new recovery codes, each "confirm it's you", each draft saved, publish, unpublish and
   discard with who did it, and any request refused because the person's role doesn't
   allow it.
 - Failed sign-ins are in the editor's log, not in this record.

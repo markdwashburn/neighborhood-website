@@ -14,7 +14,7 @@
 //	              sign in and change the content (-listen, -url, -keys)
 //	app create-admin -email sam@example.org -name "Sam Example"
 //	              add an admin and print their one-time enrollment link;
-//	              with -reset, start an existing admin's sign-in over
+//	              with -reset, reset an existing admin's sign-in
 //	app health    check that the running editor answers (for Docker)
 //	app check     only check the content folder; change nothing
 //	app import    replace the site's content with the content folder's

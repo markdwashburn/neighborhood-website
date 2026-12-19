@@ -26,6 +26,15 @@ level AA.
 - In the editor, the confirm and change-password pages open with the cursor in the
   first field.
 
+## Finding your way
+
+- The header is the same on every page: the site's name links to the start, and the
+  link for the part you're in is marked, for the eye and for screen readers.
+- In the editor, a page further in has a "Back to …" link above its heading that
+  names where it goes.
+- A status, such as "Published" or "Deactivated", is always written in words; its
+  color is extra.
+
 ## With a screen reader
 
 - Each page has one main heading and marked parts (header, navigation, main content,

@@ -1,0 +1,29 @@
+{{define "main" -}}
+    <section class="panel" aria-labelledby="profile-heading">
+      <h2 id="profile-heading">Profile</h2>
+      <dl class="facts">
+        <dt>Name</dt>
+        <dd>{{.User.Name}}</dd>
+        <dt>Email address</dt>
+        <dd>{{.User.Email}}</dd>
+        <dt>Role</dt>
+        <dd>{{.User.Role.Label}}</dd>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="security-heading">
+      <h2 id="security-heading">Password and security</h2>
+      <ul class="rows">
+        <li><a href="/account/password">Change your password</a></li>
+        <li><a href="/account/codes">Get new recovery codes</a></li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="everywhere-heading">
+      <h2 id="everywhere-heading">Sign out on every device</h2>
+      <p>Signs you out here and on every other device. Use it if you left the editor open on a computer you share.</p>
+      <form method="post" action="/logout-everywhere">
+        <p><button type="submit" class="quiet">Sign out on every device</button></p>
+      </form>
+    </section>
+{{- end}}

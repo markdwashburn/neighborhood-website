@@ -28,11 +28,11 @@ type field struct {
 type values map[string]string
 
 // checked is an item's fields after checking: what to store, the problems found
-// (by field name), and how the item will look on the site if there are none.
+// (by field name), and, for a kind that has one, the line that shows the item on the site.
 type checked struct {
 	fields   any
 	problems map[string]string
-	preview  template.HTML
+	line     template.HTML
 }
 
 // kindForm is the form for one kind of item.
@@ -83,10 +83,6 @@ var siteForm = form[Site]{
 			func(s *Site) *string { return &s.Social.Instagram }},
 	},
 	checkItem: func(s *Site, k *checker, _ *time.Location) { s.check(k) },
-	preview: func(s *Site) template.HTML {
-		html, _ := introHTML(s.Intro) // already checked
-		return html
-	},
 }
 
 var eventForm = form[Event]{
@@ -107,7 +103,7 @@ var eventForm = form[Event]{
 		}
 		e.check(k, zone)
 	},
-	preview: func(e *Event) template.HTML {
+	line: func(e *Event) template.HTML {
 		line := e.Title + " · " + e.StartTime.Format(longDate) + " · " + eventMeta(*e)
 		return template.HTML("<p>" + template.HTMLEscapeString(line) + "</p>") //nolint:gosec // escaped right here
 	},
@@ -124,10 +120,6 @@ var newsForm = form[News]{
 			func(n *News) *string { return &n.Summary }},
 	},
 	checkItem: func(n *News, k *checker, _ *time.Location) { n.check(k) },
-	preview: func(n *News) template.HTML {
-		html, _ := newsHTML(n.Summary) // already checked
-		return html
-	},
 }
 
 // form describes how an item of type T (a Site, an Event, a News) is edited.
@@ -140,7 +132,7 @@ type form[T any] struct {
 	name      string
 	inputs    []input[T]
 	checkItem func(item *T, k *checker, zone *time.Location)
-	preview   func(item *T) template.HTML // for an item that passed its checks
+	line      func(item *T) template.HTML // optional: one line that shows an item that passed its checks as the site will
 }
 
 // input is one field of a form, with the place in the item where its value lives.
@@ -184,7 +176,9 @@ func (f form[T]) check(vals values, before string, zone *time.Location) (checked
 	f.checkItem(&item, &k, zone)
 	out := checked{fields: item}
 	if len(k.problems) == 0 {
-		out.preview = f.preview(&item)
+		if f.line != nil {
+			out.line = f.line(&item)
+		}
 		return out, nil
 	}
 	out.problems = map[string]string{}

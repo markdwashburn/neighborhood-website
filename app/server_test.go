@@ -34,8 +34,13 @@ func TestSignInAndOut(t *testing.T) {
 		t.Errorf("session cookie = %+v, want Secure, HttpOnly, SameSite=Strict, Path=/ and no Domain", cookie)
 	}
 	res, page := e.get("/")
-	if res.StatusCode != http.StatusOK || !strings.Contains(page, "Sam Example") || !strings.Contains(page, `role "admin"`) {
-		t.Errorf("start page when signed in: status %d, want 200 with the person's name and role", res.StatusCode)
+	if res.StatusCode != http.StatusOK || !strings.Contains(page, "Sam Example") || !strings.Contains(page, `<a href="/" aria-current="true">Site content</a>`) {
+		t.Errorf("start page when signed in: status %d, want 200 with the person's name and Site content marked as the current page", res.StatusCode)
+	}
+	res, page = e.get("/account")
+	if res.StatusCode != http.StatusOK || !strings.Contains(page, "sam@example.org") || !strings.Contains(page, "<dd>Admin</dd>") ||
+		!strings.Contains(page, `<a href="/account" aria-current="true">Your account</a>`) {
+		t.Errorf("Your account: status %d, want 200 with the person's email address and role, marked as the current page", res.StatusCode)
 	}
 	if res, _ := e.get("/login"); res.StatusCode != http.StatusSeeOther {
 		t.Errorf("sign-in page when signed in: status %d, want a redirect", res.StatusCode)
