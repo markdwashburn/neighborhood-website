@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// errNotAllowed means the person asking may not (or may no longer) do that.
+var errNotAllowed = errors.New("not allowed")
+
 // errEmailTaken means a person with that email address already exists.
 var errEmailTaken = errors.New("someone with that email address already exists")
 
@@ -69,16 +72,34 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users u WHERE u.email = ?`, email))
 }
 
-// AddEnrollment stores a one-time enrollment link for the person, replacing any
-// earlier one. An authenticator secret that the earlier link showed is dropped
-// with it, so whoever saw that page is left with nothing that works.
-func (s *Store) AddEnrollment(ctx context.Context, userID int64, tokenHash []byte, expires time.Time) error {
+// AddEnrollment gives the person a new enrollment link in place of any earlier
+// one, for the admin actor (0 for the command line). With reset, it first
+// removes everything they sign in with (password, authenticator secret,
+// recovery codes, sessions, known browsers), so that they must enroll again.
+// All of it happens or none: it returns errNotAllowed, and changes nothing, if
+// actor is no longer an admin.
+func (s *Store) AddEnrollment(ctx context.Context, actor, userID int64, reset bool, tokenHash []byte, expires, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, change := range []string{
-			`DELETE FROM enrollments WHERE user_id = ?`,
-			`UPDATE users SET totp_secret = NULL WHERE id = ? AND password_hash IS NULL`,
-		} {
+		if err := stillAdmin(ctx, tx, actor); err != nil {
+			return err
+		}
+		changes := []string{`DELETE FROM enrollments WHERE user_id = ?`}
+		if reset {
+			changes = append(changes,
+				`UPDATE users SET password_hash = NULL WHERE id = ?`,
+				`DELETE FROM recovery_codes WHERE user_id = ?`,
+				`DELETE FROM sessions WHERE user_id = ?`,
+				`DELETE FROM devices WHERE user_id = ?`)
+		}
+		// Someone with no password gets a new authenticator secret when they enroll.
+		changes = append(changes, `UPDATE users SET totp_secret = NULL WHERE id = ? AND password_hash IS NULL`)
+		for _, change := range changes {
 			if _, err := tx.ExecContext(ctx, change, userID); err != nil {
+				return err
+			}
+		}
+		if reset {
+			if err := audit(ctx, tx, actor, "sign-in reset", personRef(userID), now); err != nil {
 				return err
 			}
 		}
@@ -141,23 +162,6 @@ func (s *Store) CompleteEnrollment(ctx context.Context, tokenHash []byte, passwo
 	})
 }
 
-// ResetSignIn removes everything the person signs in with (password,
-// authenticator secret, recovery codes, sessions), so that they must enroll again.
-func (s *Store) ResetSignIn(ctx context.Context, userID int64, now time.Time) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, change := range []string{
-			`UPDATE users SET password_hash = NULL, totp_secret = NULL WHERE id = ?`,
-			`DELETE FROM recovery_codes WHERE user_id = ?`,
-			`DELETE FROM sessions WHERE user_id = ?`,
-		} {
-			if _, err := tx.ExecContext(ctx, change, userID); err != nil {
-				return err
-			}
-		}
-		return audit(ctx, tx, userID, "sign-in reset", "", now)
-	})
-}
-
 // UseTOTPStep records that the person used the authenticator code of that time
 // step. It reports false if that step, or a later one, was already used.
 func (s *Store) UseTOTPStep(ctx context.Context, userID, step int64) (bool, error) {
@@ -182,13 +186,14 @@ func (s *Store) changedOne(ctx context.Context, query string, args ...any) (bool
 	return n == 1, nil
 }
 
-// CountLogin counts one more sign-in try for that email address (given as a
-// hash) and reports whether the try may go ahead, with the number of tries in a
+// CountLogin counts one more try under that key (see tryKey: an email address
+// someone tried to sign in with, a known browser, or a person confirming who
+// they are) and reports whether the try may go ahead, with the number of tries in a
 // row so far, this one included. It may not go ahead while the wait for the
 // earlier tries is still running; wait says how long that is. Tries older than
-// fade are forgotten, for every address. Counting and checking happen in one
+// fade are forgotten, for every key. Counting and checking happen in one
 // step, so tries sent at the same moment are counted one after another.
-func (s *Store) CountLogin(ctx context.Context, emailHash []byte, now time.Time, fade time.Duration, wait func(tries int) time.Duration) (bool, int, error) {
+func (s *Store) CountLogin(ctx context.Context, key []byte, now time.Time, fade time.Duration, wait func(tries int) time.Duration) (bool, int, error) {
 	allowed, tries := false, 0
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM login_attempts WHERE last_failure_at <= ?`, stamp(now.Add(-fade))); err != nil {
@@ -196,7 +201,7 @@ func (s *Store) CountLogin(ctx context.Context, emailHash []byte, now time.Time,
 		}
 		var at string
 		err := tx.QueryRowContext(ctx,
-			`SELECT failures, last_failure_at FROM login_attempts WHERE email_hash = ?`, emailHash).Scan(&tries, &at)
+			`SELECT failures, last_failure_at FROM login_attempts WHERE key_hash = ?`, key).Scan(&tries, &at)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -211,9 +216,9 @@ func (s *Store) CountLogin(ctx context.Context, emailHash []byte, now time.Time,
 		}
 		allowed, tries = true, tries+1
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO login_attempts (email_hash, failures, last_failure_at) VALUES (?, 1, ?)
-			 ON CONFLICT (email_hash) DO UPDATE SET failures = failures + 1, last_failure_at = excluded.last_failure_at`,
-			emailHash, stamp(now))
+			`INSERT INTO login_attempts (key_hash, failures, last_failure_at) VALUES (?, 1, ?)
+			 ON CONFLICT (key_hash) DO UPDATE SET failures = failures + 1, last_failure_at = excluded.last_failure_at`,
+			key, stamp(now))
 		return err
 	})
 	if err != nil {
@@ -222,10 +227,10 @@ func (s *Store) CountLogin(ctx context.Context, emailHash []byte, now time.Time,
 	return allowed, tries, nil
 }
 
-// ClearLoginFailures forgets the sign-in tries for that email address, once
-// one of them has succeeded.
-func (s *Store) ClearLoginFailures(ctx context.Context, emailHash []byte) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM login_attempts WHERE email_hash = ?`, emailHash)
+// ClearLoginFailures forgets the tries under that key, once one of them has
+// succeeded.
+func (s *Store) ClearLoginFailures(ctx context.Context, key []byte) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM login_attempts WHERE key_hash = ?`, key)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -233,11 +238,13 @@ func (s *Store) ClearLoginFailures(ctx context.Context, emailHash []byte) error 
 }
 
 // AddSession signs the person in: it stores a session under the token's hash.
+// The person has just given their password and code, so the session starts out
+// confirmed (see SessionConfirmed).
 func (s *Store) AddSession(ctx context.Context, userID int64, tokenHash []byte, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)`,
-			tokenHash, userID, stamp(now), stamp(now))
+			`INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, confirmed_at) VALUES (?, ?, ?, ?, ?)`,
+			tokenHash, userID, stamp(now), stamp(now), stamp(now))
 		if err != nil {
 			return err
 		}
@@ -292,7 +299,12 @@ func (s *Store) EndAllSessions(ctx context.Context, userID int64, now time.Time)
 	})
 }
 
-// Audit adds a line to the audit log. userID is 0 when nobody was signed in.
+// personRef names someone in an audit line's detail: by number, never by email
+// address.
+func personRef(userID int64) string { return fmt.Sprintf("person %d", userID) }
+
+// Audit adds a line to the audit log. userID is who did it: 0 when nobody was
+// signed in (the command line).
 // The detail must never hold a password, code, token or key.
 func (s *Store) Audit(ctx context.Context, userID int64, action, detail string, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error { return audit(ctx, tx, userID, action, detail, now) })

@@ -340,3 +340,42 @@ func TestIntroMigration(t *testing.T) {
 		t.Errorf("a version without an introduction became %q (%v)", untouched, err)
 	}
 }
+
+// TestAdminMigration: a database from before the People pages keeps its
+// people, their sessions and its count of failed sign-ins through the upgrade.
+// A session from before must confirm who's there before changing accounts.
+func TestAdminMigration(t *testing.T) {
+	ctx := context.Background()
+	db, err := openDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := migrate(ctx, db, 3); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO users (id, email, name, role, created_at) VALUES (1, 'sam@example.org', 'Sam Example', 'admin', '2026-12-18T12:00:00Z');
+		INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (x'01', 1, '2026-12-18T12:00:00Z', '2026-12-18T12:00:00Z');
+		INSERT INTO login_attempts (email_hash, failures, last_failure_at) VALUES (x'02', 4, '2026-12-18T12:00:00Z');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db, len(migrationNames())); err != nil {
+		t.Fatalf("migrate() error = %v", err)
+	}
+	st := &Store{db: db}
+	now := time.Date(2026, 12, 18, 12, 1, 0, 0, time.UTC)
+	if u, err := st.SessionUser(ctx, []byte{1}, now, time.Hour, time.Hour); err != nil || u.Email != "sam@example.org" {
+		t.Errorf("the session from before the upgrade: %+v, %v; want Sam's", u, err)
+	}
+	if ok, err := st.SessionConfirmed(ctx, []byte{1}, now, time.Hour); err != nil || ok {
+		t.Errorf("SessionConfirmed() for a session from before the upgrade = %v, %v; want false", ok, err)
+	}
+	if allowed, tries, err := st.CountLogin(ctx, []byte{2}, now, 24*time.Hour, func(int) time.Duration { return 0 }); err != nil || !allowed || tries != 1 {
+		t.Errorf("CountLogin() after the upgrade = %v, %d, %v; want true, 1: earlier counts start over", allowed, tries, err)
+	}
+	if err := st.ReplaceDevice(ctx, 1, nil, []byte{3}, now, time.Hour); err != nil {
+		t.Errorf("ReplaceDevice() after the upgrade: error = %v", err)
+	}
+}

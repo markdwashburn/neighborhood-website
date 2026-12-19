@@ -29,16 +29,22 @@ var editorFiles embed.FS
 
 // How long things last.
 const (
-	sessionIdle   = 2 * time.Hour  // a session ends when it isn't used for this long (time to write a long text)
-	sessionLimit  = 8 * time.Hour  // and always this long after signing in
-	enrollmentFor = time.Hour      // how long an enrollment link works
-	failuresFade  = 24 * time.Hour // failed sign-ins older than this no longer count
+	sessionIdle   = 2 * time.Hour        // a session ends when it isn't used for this long (time to write a long text)
+	sessionLimit  = 8 * time.Hour        // and always this long after signing in
+	enrollmentFor = time.Hour            // how long an enrollment link works
+	failuresFade  = 24 * time.Hour       // failed sign-ins older than this no longer count
+	confirmedFor  = 10 * time.Minute     // how long "confirm it's you" lasts
+	deviceFor     = 365 * 24 * time.Hour // how long a browser stays known after a sign-in
 )
 
 // sessionCookie is the cookie that holds a signed-in person's session token. The
 // "__Host-" prefix makes browsers accept it only over a secure connection, for
 // this exact site, never for a neighboring one.
 const sessionCookie = "__Host-session"
+
+// deviceCookie marks a browser that a person has signed in from. It lets nobody
+// in; it only gives that browser its own count of failed sign-ins (see login).
+const deviceCookie = "__Host-device"
 
 // maxFormBytes is the most a submitted form may hold. The largest real one is the
 // site's general text: an introduction of up to 10,000 characters, which can take
@@ -49,7 +55,8 @@ const maxFormBytes = 128 << 10
 type Server struct {
 	st     *Store
 	sealer *Sealer
-	host   string   // the editor's own address, such as edit.example.org
+	base   string   // the editor's own address, as links are built on it: https://edit.example.org
+	host   string   // the same without the https://, as browsers send it
 	data   *os.Root // the data folder, where the photo is read from
 	out    *os.Root // the folder the site's pages are written to
 	now    func() time.Time
@@ -61,12 +68,12 @@ type Server struct {
 // https://edit.example.org. It reads the photo from data and writes the site's
 // pages to out when something is published.
 func NewServer(st *Store, sealer *Sealer, editorURL string, data, out *os.Root, log *slog.Logger) (*Server, error) {
-	_, host, err := editorAddress(editorURL)
+	base, host, err := editorAddress(editorURL)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{st: st, sealer: sealer, host: host, data: data, out: out, now: time.Now, log: log, pages: map[string]*template.Template{}}
-	for _, name := range []string{"login", "enroll", "codes", "home", "item", "history", "message"} {
+	s := &Server{st: st, sealer: sealer, base: base, host: host, data: data, out: out, now: time.Now, log: log, pages: map[string]*template.Template{}}
+	for _, name := range []string{"login", "enroll", "codes", "home", "item", "history", "message", "confirm", "people", "person", "invite", "password", "newcodes"} {
 		t, err := template.ParseFS(editorFiles, "editor/layout.html", "editor/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("editor pages: %w", err)
@@ -110,6 +117,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /new/{kind}", s.saveItem)
 	mux.HandleFunc("GET /enroll/{token}", s.enrollForm)
 	mux.HandleFunc("POST /enroll/{token}", s.enroll)
+	mux.HandleFunc("GET /confirm", s.confirmForm)
+	mux.HandleFunc("POST /confirm", s.confirm)
+	mux.HandleFunc("GET /account/password", s.passwordForm)
+	mux.HandleFunc("POST /account/password", s.changePassword)
+	mux.HandleFunc("GET /account/codes", s.codesForm)
+	mux.HandleFunc("POST /account/codes", s.newCodes)
+	mux.HandleFunc("GET /people", s.people)
+	mux.HandleFunc("GET /people/new", s.inviteForm)
+	mux.HandleFunc("POST /people/new", s.invite)
+	mux.HandleFunc("GET /people/{id}", s.personPage)
+	mux.HandleFunc("POST /people/{id}", s.changePerson)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(s.static)))
 
@@ -211,11 +229,11 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 
 // user returns the person signed in on this request, or errNotFound.
 func (s *Server) user(r *http.Request) (*User, error) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
+	session := sessionHash(r)
+	if session == nil {
 		return nil, errNotFound
 	}
-	return s.st.SessionUser(r.Context(), hashSecret(c.Value), s.now(), sessionIdle, sessionLimit)
+	return s.st.SessionUser(r.Context(), session, s.now(), sessionIdle, sessionLimit)
 }
 
 // signedIn returns the signed-in person. If nobody is, it sends the browser to
@@ -235,6 +253,16 @@ func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) *User {
 		return nil
 	}
 	return user
+}
+
+// sessionHash returns the hash the database keeps for this request's session,
+// or nil if the request has no session cookie.
+func sessionHash(r *http.Request) []byte {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return nil
+	}
+	return hashSecret(c.Value)
 }
 
 // allowed returns the signed-in person if their role includes the permission.
@@ -262,12 +290,12 @@ func (s *Server) may(w http.ResponseWriter, r *http.Request, user *User, p Permi
 	return true
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {
+func (s *Server) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    token,
+		Name:     name,
+		Value:    value,
 		Path:     "/",
-		MaxAge:   maxAge, // 0: until the browser closes; -1: delete now
+		MaxAge:   maxAge, // seconds; 0: until the browser closes; -1: delete now
 		Secure:   true,
 		HttpOnly: true, // scripts can't read it
 		SameSite: http.SameSiteStrictMode,

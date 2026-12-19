@@ -59,6 +59,18 @@ func checkNewPassword(password string) error {
 	return nil
 }
 
+// passwordProblem says, for the person typing, what's wrong with a new password
+// and its second typing, or "" if nothing is.
+func passwordProblem(password, again string) string {
+	if err := checkNewPassword(password); err != nil {
+		return "Choose another password: " + err.Error() + "."
+	}
+	if password != again {
+		return "The two passwords aren't the same. Type them again."
+	}
+	return ""
+}
+
 // hashPassword returns the text to store for a password, in the usual format for
 // Argon2 hashes: $argon2id$v=19$m=47104,t=1,p=1$<salt>$<hash>.
 func hashPassword(password string) string {
@@ -117,11 +129,18 @@ func newToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// hashSecret returns what the database keeps in place of a token, a recovery
-// code, or an email address someone tried to sign in with.
+// hashSecret returns what the database keeps in place of a token or a recovery
+// code.
 func hashSecret(secret string) []byte {
 	sum := sha256.Sum256([]byte(secret))
 	return sum[:]
+}
+
+// tryKey returns the key that failed tries are counted under: a hash of what
+// was tried, with its kind ("email", "device" or "confirm") in front, so that a
+// key of one kind can never be made to match a key of another.
+func tryKey(kind, what string) []byte {
+	return hashSecret(kind + " " + what)
 }
 
 // recoveryCodeCount is how many recovery codes a person gets when they enroll.
@@ -141,6 +160,15 @@ func newRecoveryCodes() []string {
 	return codes
 }
 
+// recoveryHashes returns what the database keeps for those recovery codes.
+func recoveryHashes(codes []string) [][]byte {
+	hashes := make([][]byte, len(codes))
+	for i, c := range codes {
+		hashes[i] = hashSecret(normalizeCode(c))
+	}
+	return hashes
+}
+
 // normalizeCode tidies a typed authenticator or recovery code: no spaces or
 // hyphens, lower case. Recovery codes are stored (as hashes) in this form, so
 // "K7WQ2 M4XP9" matches the code shown as "k7wq2-m4xp9".
@@ -157,7 +185,8 @@ func normalizeEmail(email string) string {
 // Failed sign-ins slow the next attempt down: the first few are free, then the
 // wait doubles each time, up to a quarter of an hour. Nobody is ever locked out
 // for good. Someone who knows a person's email address can still keep them
-// waiting by failing on purpose again and again; the wait is capped to limit that.
+// waiting, in browsers they haven't signed in from before, by failing on purpose
+// again and again; the wait is capped to limit that.
 const (
 	freeFailures = 3
 	maxLoginWait = 15 * time.Minute

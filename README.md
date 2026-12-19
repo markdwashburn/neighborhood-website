@@ -62,6 +62,7 @@ https://markdwashburn.github.io/neighborhood-website/
 | Write a content folder | [Content format](docs/content-format.md) |
 | Know exactly what the site and the editor do | [Behavior](docs/behavior.md) |
 | See what's protected, and what isn't | [Security](docs/security.md) |
+| Use the site with a keyboard, a screen reader or a phone | [Accessibility](docs/accessibility.md) |
 | Run the tests and scans | [Run the tests](docs/run-the-tests.md) |
 | Host the code on GitHub | [Set up a GitHub repository](docs/github.md) |
 

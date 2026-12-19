@@ -19,6 +19,14 @@ early development: anything may change between them.
 - Editing in the editor: the site's general text, events and news, with drafts, a
   preview, publishing, taking items off the site, and a history of every version that
   earlier versions can be restored from.
+- A People page for admins: invite someone (the page shows a one-time sign-up link
+  to send them), make a new link, start someone's sign-in over, change a role, and
+  turn an account off or on.
+- Everyone can change their own password and get new recovery codes.
+- Changing accounts, passwords or recovery codes asks for the password and an
+  authenticator code again when the last check is more than 10 minutes old.
+- A browser you've signed in from keeps its own count of failed sign-ins, so someone
+  failing on purpose with your email address no longer makes you wait there.
 - Light formatting (Markdown) in the introduction and in news text: paragraphs, bold,
   italic, lists, links, subheadings and simple tables. Anything else is refused with
   a message.
@@ -51,7 +59,9 @@ early development: anything may change between them.
   deletes it too.
 - The documentation moved from README.md to pages in `docs/`: how to edit the site, run
   it and test it, the content format, what the site and editor do, and security.
-  README.md links to each.
+  README.md links to each. A new page,
+  [Accessibility](docs/accessibility.md), says how the site works with a keyboard,
+  a screen reader, a phone and dark mode.
   The pages are also published as a website with GitHub Pages, and
   [Set up a GitHub repository](docs/github.md) gained steps for that and for code
   scanning.

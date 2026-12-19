@@ -37,9 +37,17 @@ response.
   hashes. A code works once.
 - **Guessing** is slowed down per account (growing waits of up to 15 minutes, never a
   permanent lockout) and limited per address by the web server. The waits apply to
-  the right password too, so someone who knows an editor's email address can delay
-  that editor's sign-ins by failing on purpose. A failed sign-in gets the same answer
-  whatever was wrong, so it doesn't show which accounts exist.
+  the right password too. A browser the person has signed in from before keeps its
+  own count (a device cookie), so someone who knows an editor's email address and
+  fails on purpose delays only sign-ins from browsers that editor hasn't used. A
+  failed sign-in gets the same answer whatever was wrong, so it doesn't show which
+  accounts exist.
+- **Changing accounts** (inviting, roles, turning accounts off, passwords, recovery
+  codes) needs the password and an authenticator code again unless the person signed
+  in or confirmed in the last 10 minutes, so a session left open can't do it. Only admins reach other
+  people's accounts, and no admin can change their own there.
+- **Sign-up links** are shown once to the admin who made them and aren't emailed.
+  Whoever has a link can set up that account, within the hour it works.
 - **Sessions** use a cookie that scripts can't read and that browsers send only to
   the editor, over a secure connection, and never with requests that another website
   started. Forms submitted from another website are refused.

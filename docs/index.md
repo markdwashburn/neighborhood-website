@@ -24,6 +24,8 @@ an editor where people sign in to change them.
 ## Understand it
 
 - [Security](security.md): what's protected and how, and what isn't.
+- [Accessibility](accessibility.md): how the site works with a keyboard, a screen
+  reader, a phone and dark mode.
 
 The code, the license and the list of changes are in the
 [project's repository](https://github.com/markdwashburn/neighborhood-website).

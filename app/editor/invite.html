@@ -1,0 +1,19 @@
+{{define "main" -}}
+    <p>You'll get a link to send to the person yourself. With it, they choose a password and set up an authenticator app.</p>
+    <form method="post" action="/people/new">
+      <p>
+        <label for="name">Name</label>
+        <input id="name" name="name" type="text" autocomplete="off" required maxlength="100" value="{{.Name}}">
+      </p>
+      <p>
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="off" required maxlength="254" value="{{.Email}}" aria-describedby="email-help">
+        <span id="email-help" class="meta">What they'll sign in with. Nothing is sent to it.</span>
+      </p>
+      <p>
+        {{template "role" .Role}}
+      </p>
+      <p><button type="submit">Invite</button></p>
+    </form>
+    <p><a href="/people">Back to People</a></p>
+{{- end}}

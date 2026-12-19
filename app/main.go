@@ -167,7 +167,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 	case "backup":
 		return Backup(ctx, st, data, stdout, now)
 	case "create-admin":
-		link, err := Invite(ctx, st, *email, *name, RoleAdmin, *reset, *editorURL, now)
+		link, err := Invite(ctx, st, 0, *email, *name, RoleAdmin, *reset, *editorURL, now)
 		if err != nil {
 			return err
 		}

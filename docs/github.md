@@ -1,7 +1,7 @@
 # Set up a GitHub repository
 
 These steps create a public GitHub repository for your copy and turn on the security
-settings this project uses. They need the GitHub CLI (`gh`), logged in to your account,
+settings this project uses. They need the GitHub CLI (`gh`), signed in to your account,
 and git access over SSH. Replace `OWNER/REPO` with your account and repository name.
 
 1. Create the repository and set its options:

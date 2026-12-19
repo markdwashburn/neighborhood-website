@@ -1,0 +1,17 @@
+{{define "main" -}}
+    <p>Before changing passwords, recovery codes or other people's accounts, the editor checks that it's still you. This lasts {{.Minutes}} minutes.</p>
+    <form method="post" action="/confirm">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <p>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      </p>
+      <p>
+        <label for="code">Code from your authenticator app</label>
+        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="code-help">
+        <span id="code-help" class="meta">Six digits. A code works once: if you've just used one, wait for the next.</span>
+      </p>
+      <p><button type="submit">Confirm</button></p>
+    </form>
+    <p><a href="/">Back to the editor's start page</a></p>
+{{- end}}

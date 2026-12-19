@@ -1,0 +1,52 @@
+{{define "main" -}}
+    {{- with .Person}}
+    <p>{{.Email}} · {{.Role}} · {{.Status}}</p>
+    {{- if .You}}
+    <p>This is your own account. You can't change it here; another admin can. To change your password or recovery codes, use the editor's start page.</p>
+    {{- else}}
+    {{- if not .Disabled}}
+    {{- if .Enrolled}}
+    <h2>Start their sign-in over</h2>
+    <p>For someone who lost their password, or their phone and recovery codes. Their password, authenticator and recovery codes are removed, they're signed out everywhere, and you get a new link to send them.</p>
+    <form method="post" action="/people/{{.ID}}">
+      <input type="hidden" name="action" value="reset">
+      <p><button type="submit">Start sign-in over</button></p>
+    </form>
+    {{- else}}
+    <h2>New link</h2>
+    <p>For someone whose link was lost or is too old. The earlier link stops working.</p>
+    <form method="post" action="/people/{{.ID}}">
+      <input type="hidden" name="action" value="link">
+      <p><button type="submit">Make a new link</button></p>
+    </form>
+    {{- end}}
+    {{- end}}
+
+    <h2>Role</h2>
+    <form method="post" action="/people/{{.ID}}">
+      <input type="hidden" name="action" value="role">
+      <p>
+        {{template "role" .Role}}
+      </p>
+      <p><button type="submit">Change role</button></p>
+    </form>
+
+    {{- if .Disabled}}
+    <h2>Turn the account on</h2>
+    <p>{{if .Enrolled}}They can sign in again with the password and authenticator they had.{{else}}They never set up their sign-in, so make them a new link afterward.{{end}}</p>
+    <form method="post" action="/people/{{.ID}}">
+      <input type="hidden" name="action" value="on">
+      <p><button type="submit">Turn account on</button></p>
+    </form>
+    {{- else}}
+    <h2>Turn the account off</h2>
+    <p>They're signed out everywhere and can't sign in. What they wrote stays, with their name in the history. You can turn the account on again.</p>
+    <form method="post" action="/people/{{.ID}}">
+      <input type="hidden" name="action" value="off">
+      <p><button type="submit">Turn account off</button></p>
+    </form>
+    {{- end}}
+    {{- end}}
+    {{- end}}
+    <p><a href="/people">Back to People</a></p>
+{{- end}}

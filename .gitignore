@@ -5,3 +5,7 @@
 *.db-wal
 *.db-shm
 *.tar
+
+# Settings and secrets for one machine: never in git.
+.env
+.env.*

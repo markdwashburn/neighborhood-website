@@ -321,7 +321,7 @@ func (s *Store) inTx(ctx context.Context, change func(*sql.Tx) error) error {
 	}
 	defer func() { _ = tx.Rollback() }() // does nothing after a commit
 	if err := change(tx); err != nil {
-		if errors.Is(err, errNotFound) {
+		if errors.Is(err, errNotFound) || errors.Is(err, errNotAllowed) {
 			return err
 		}
 		return fmt.Errorf("database: %w", err)

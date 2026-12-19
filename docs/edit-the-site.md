@@ -28,8 +28,39 @@ change every 30 seconds.
    authenticator app is showing (or a recovery code).
 
 You are signed out after 2 hours without use, and 8 hours after signing in. If you
-lose your authenticator and your recovery codes, or forget your password, ask the
-person who runs the site to start your sign-in over.
+lose your authenticator and your recovery codes, or forget your password, ask an
+admin to start your sign-in over.
+
+## Change your password or get new recovery codes
+
+1. On the editor's start page, under **Your account**, select **Change your
+   password** or **Get new recovery codes**.
+1. If the editor asks you to confirm it's you, enter your password and the code your
+   authenticator app is showing. A code works once: if you signed in with the current
+   one, wait for the next.
+1. Enter the new password twice, or select **Get new recovery codes** and save the
+   ten new codes. The old ones stop working.
+
+Changing your password signs you out on your other devices.
+
+## Invite someone (admins)
+
+1. On the editor's start page, select **People**, then **Invite someone**.
+1. Enter their name and email address, and choose a role: an editor changes and
+   publishes content; an admin can also invite people and change accounts.
+1. Send them the link the page shows, yourself: nothing is emailed. The link works
+   once, for one hour, and is shown only now. If it's lost or too old, open the
+   person on the People page and select **Make a new link**.
+
+## Change someone's account (admins)
+
+On the People page, select the person. You can't change your own account there.
+
+- **Start sign-in over**: for someone who forgot their password, or lost their
+  authenticator and recovery codes. You get a new link to send them.
+- **Change role**: applies at once.
+- **Turn account off**: signs them out and stops them signing in. What they wrote
+  stays. **Turn account on** undoes it.
 
 ## Change the general text, an event or a news item
 
