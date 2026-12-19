@@ -1,6 +1,6 @@
 package main
 
-// Sign-up links: how an admin adds a person, or starts someone's sign-in over,
+// Sign-up links: how an admin adds a person, or resets someone's sign-in,
 // from the command line or the editor's People pages.
 
 import (
@@ -41,7 +41,7 @@ func Invite(ctx context.Context, st *Store, actor int64, email, name string, rol
 		id, err = st.CreateUser(ctx, email, name, role, now)
 	case err != nil:
 	case user.Disabled:
-		return "", refused(email + "'s account is turned off")
+		return "", refused(email + "'s account is deactivated")
 	case user.Role != role:
 		return "", refused(fmt.Sprintf("%s has the role %q, not %q", email, user.Role, role))
 	case reset:

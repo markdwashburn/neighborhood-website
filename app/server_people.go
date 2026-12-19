@@ -1,7 +1,7 @@
 package main
 
-// The People pages, for admins: who can sign in, inviting someone, starting a
-// person's sign-in over, changing a role, and turning an account off or on.
+// The People pages, for admins: who can sign in, inviting someone, resetting a
+// person's sign-in, changing a role, and deactivating or reactivating an account.
 // Nothing is emailed: an invite or reset makes a one-time link, shown once, for
 // the admin to pass on.
 
@@ -17,13 +17,14 @@ import (
 type listedPerson struct {
 	*User
 	Status string
+	Tone   string // how the status looks: "ok", "wait" or "off"
 	You    bool
 }
 
-// peopleView is the list of people.
+// peopleView is the list of people, by role.
 type peopleView struct {
 	view
-	People []listedPerson
+	Admins, Editors []listedPerson
 }
 
 // personView is one person's page.
@@ -39,22 +40,24 @@ type inviteView struct {
 	Role        Role
 }
 
-// accountStatus says in a few words where a person's account stands.
-func accountStatus(u *User) string {
+// accountStatus says in a few words where a person's account stands, and how
+// that status looks: "ok", "wait" or "off".
+func accountStatus(u *User) (status, tone string) {
 	switch {
 	case u.Disabled && !u.Enrolled():
-		return "turned off, never set up their sign-in"
+		return "Deactivated, never set up", "off"
 	case u.Disabled:
-		return "turned off"
+		return "Deactivated", "off"
 	case !u.Enrolled():
-		return "invited, hasn't set up their sign-in"
+		return "Invited, not set up yet", "wait"
 	}
-	return "can sign in"
+	return "Active", "ok"
 }
 
 // listPerson returns the person as the People pages show them to that admin.
 func listPerson(u, admin *User) listedPerson {
-	return listedPerson{u, accountStatus(u), u.ID == admin.ID}
+	status, tone := accountStatus(u)
+	return listedPerson{u, status, tone, u.ID == admin.ID}
 }
 
 func (s *Server) people(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +72,11 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 	}
 	v := &peopleView{view: view{Title: "People", User: admin}}
 	for _, u := range users {
-		v.People = append(v.People, listPerson(u, admin))
+		if p := listPerson(u, admin); u.Role == RoleAdmin {
+			v.Admins = append(v.Admins, p)
+		} else {
+			v.Editors = append(v.Editors, p)
+		}
 	}
 	s.render(w, r, http.StatusOK, "people", v)
 }
@@ -132,7 +139,7 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, admin *User, ti
 	s.log.InfoContext(r.Context(), "enrollment link made", "user", admin.ID, "reset", reset)
 	s.render(w, r, http.StatusOK, "message", &messageView{
 		view: view{Title: title, User: admin},
-		Message: fmt.Sprintf("Send this link to %s yourself: it isn't emailed. It works once, within %.0f minutes, and is shown only now. "+
+		Message: fmt.Sprintf("Send this link to %s yourself: it isn't emailed. It works once, within %.0f minutes, and is shown only once. "+
 			"Anyone who has it can set up that account, so send it somewhere only they will read it.", user.Name, enrollmentFor.Minutes()),
 		Fields: []field{{Name: "link", Label: "Link for " + user.Name, Value: link}},
 	})
@@ -196,18 +203,18 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case action == "off" && !user.Disabled:
 		err = s.st.SetDisabled(ctx, admin.ID, user.ID, true, now)
-		notice = "The account is turned off, and signed out everywhere."
+		notice = "The account is deactivated, and signed out everywhere."
 	case action == "on" && user.Disabled:
 		err = s.st.SetDisabled(ctx, admin.ID, user.ID, false, now)
-		notice = "The account is turned on again."
+		notice = "The account is active again."
 	case action == "role" && role.Valid():
 		err = s.st.SetRole(ctx, admin.ID, user.ID, role, now)
-		notice = "The role is changed."
+		notice = "Role changed."
 	case action == "link" && !user.Enrolled() && !user.Disabled:
-		s.newLink(w, r, admin, "New link", user, false)
+		s.newLink(w, r, admin, "New sign-up link", user, false)
 		return
 	case action == "reset" && user.Enrolled() && !user.Disabled:
-		s.newLink(w, r, admin, "New link", user, true)
+		s.newLink(w, r, admin, "New sign-up link", user, true)
 		return
 	default:
 		refuse("That can't be done for this account as it is now.")

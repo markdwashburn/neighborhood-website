@@ -42,7 +42,7 @@ response.
   fails on purpose delays only sign-ins from browsers that editor hasn't used. A
   failed sign-in gets the same answer whatever was wrong, so it doesn't show which
   accounts exist.
-- **Changing accounts** (inviting, roles, turning accounts off, passwords, recovery
+- **Changing accounts** (inviting, roles, deactivating accounts, passwords, recovery
   codes) needs the password and an authenticator code again unless the person signed
   in or confirmed in the last 10 minutes, so a session left open can't do it. Only admins reach other
   people's accounts, and no admin can change their own there.
@@ -54,7 +54,7 @@ response.
 - **Its pages** are never cached, carry their own strict Content Security Policy, and
   are answered only under the editor's own name.
 - **A record** is kept in the database of sign-ins, sign-outs, sign-up links, every
-  change to the content (drafts saved, published, discarded, taken down, with who
+  change to the content (drafts saved, published, discarded, unpublished, with who
   did it) and requests refused for lack of permission, without passwords, codes or tokens. The web
   server's logs leave out the secret part of sign-up links.
 - **Text people write** goes through the same checks as a content folder. Formatted

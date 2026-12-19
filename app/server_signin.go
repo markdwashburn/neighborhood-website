@@ -52,7 +52,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !allowed {
 		s.render(w, r, http.StatusTooManyRequests, "login", &view{Title: "Sign in",
-			Problem: "Too many tries. Wait a few minutes, then try again."})
+			Problem: "Too many attempts. Wait a few minutes, then try again."})
 		return
 	}
 

@@ -1,5 +1,5 @@
 {{define "main" -}}
-    <p>Before changing passwords, recovery codes or other people's accounts, the editor checks that it's still you. This lasts {{.Minutes}} minutes.</p>
+    <p>To change passwords, recovery codes or other people's accounts, enter your password and a code first. You won't be asked again for {{.Minutes}} minutes.</p>
     <form method="post" action="/confirm">
       <input type="hidden" name="next" value="{{.Next}}">
       <p>
@@ -13,5 +13,4 @@
       </p>
       <p><button type="submit">Confirm</button></p>
     </form>
-    <p><a href="/">Back to the editor's start page</a></p>
 {{- end}}

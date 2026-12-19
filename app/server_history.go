@@ -1,14 +1,20 @@
 package main
 
-// An item's history in the editor: the list of its versions, and copying an
-// earlier version into a new draft.
+// An item's history in the editor: the list of its versions, and restoring an
+// earlier version as the draft. shownFields, which lays out one version for
+// reading, is used by the preview page too.
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
 )
+
+// shownHeadingLevel is the level a subheading in formatted text gets on the
+// preview and history pages: one below the page's own heading.
+const shownHeadingLevel = 2
 
 // historyView is one item's saved versions.
 type historyView struct {
@@ -22,8 +28,17 @@ type shownVersion struct {
 	ID      int64
 	SavedAt string
 	SavedBy string
-	Marks   []string // "on the site", "current draft"
-	Fields  []field  // the fields that have a value
+	Marks   []string     // "Published", "Current draft"
+	Fields  []shownField // the fields that have a value
+}
+
+// shownField is one field of a saved version. Formatted text is shown as the
+// site shows it; if that version's text doesn't pass today's formatting rules,
+// HTML is empty and the text is shown as it was typed.
+type shownField struct {
+	Label string
+	Value string
+	HTML  template.HTML
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
@@ -45,29 +60,44 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	for _, ver := range versions {
 		shown := shownVersion{ID: ver.ID, SavedBy: ver.SavedBy, SavedAt: ver.SavedAt.In(showIn).Format(savedAtLayout)}
 		if ver.ID == it.Published {
-			shown.Marks = append(shown.Marks, "on the site")
+			shown.Marks = append(shown.Marks, "Published")
 		}
 		if ver.ID == it.Draft {
-			shown.Marks = append(shown.Marks, "current draft")
+			shown.Marks = append(shown.Marks, "Current draft")
 		}
-		vals, err := forms[it.Kind].values(ver.Data)
-		if err != nil {
+		if shown.Fields, err = shownFields(it.Kind, ver.Data); err != nil {
 			s.fail(w, r, err)
 			return
-		}
-		for _, f := range forms[it.Kind].fields(vals, nil) {
-			if f.Value != "" {
-				shown.Fields = append(shown.Fields, f)
-			}
 		}
 		v.Versions = append(v.Versions, shown)
 	}
 	s.render(w, r, http.StatusOK, "history", v)
 }
 
-// copyVersion copies an earlier version into the item's draft. Nothing on the site
+// shownFields returns the fields of one saved version of an item (its stored
+// data) that have a value, for reading.
+func shownFields(kind, data string) ([]shownField, error) {
+	vals, err := forms[kind].values(data)
+	if err != nil {
+		return nil, err
+	}
+	var shown []shownField
+	for _, f := range forms[kind].fields(vals, nil) {
+		if f.Value == "" {
+			continue
+		}
+		sf := shownField{Label: f.Label, Value: f.Value}
+		if f.Markdown {
+			sf.HTML, _ = markdownHTML(f.Value, shownHeadingLevel)
+		}
+		shown = append(shown, sf)
+	}
+	return shown, nil
+}
+
+// restoreVersion copies an earlier version into the item's draft. Nothing on the site
 // changes until that draft is published.
-func (s *Server) copyVersion(w http.ResponseWriter, r *http.Request) {
+func (s *Server) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	user := s.allowed(w, r, PermEditContent)
 	if user == nil {
 		return
@@ -110,7 +140,7 @@ func (s *Server) copyVersion(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		s.redirectDone(w, r, user, it.ID, "restored")
 	case errors.Is(err, errConflict):
-		s.message(w, r, http.StatusConflict, "Changed meanwhile", "Someone else changed this item after you opened its history, so nothing was copied. Open the history again and retry.")
+		s.message(w, r, http.StatusConflict, "Someone else changed this item", "It changed after you opened its history, so nothing was restored. Open the history again and try again.")
 	default:
 		s.editFailed(w, r, err)
 	}

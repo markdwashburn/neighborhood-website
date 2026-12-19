@@ -72,6 +72,10 @@ Location: /login
 [Asserts]
 body not contains "Maple Hill"
 
+GET {{editor}}/items/1/preview
+HTTP 303
+Location: /login
+
 GET {{editor}}/items/1/history
 HTTP 303
 Location: /login
@@ -99,6 +103,10 @@ HTTP 401
 
 # The same goes for the People and account pages.
 GET {{editor}}/people
+HTTP 303
+Location: /login
+
+GET {{editor}}/account
 HTTP 303
 Location: /login
 

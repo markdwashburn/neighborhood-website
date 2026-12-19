@@ -90,14 +90,22 @@ func TestEditDraftPublishRestore(t *testing.T) {
 	e := newSignedInEditor(t, RoleEditor)
 	path := e.itemPath("Site name, introduction and links")
 
-	res, _ := e.submit(path, "save", url.Values{"tagline": {"A new tagline"}, "intro": {"Hello **neighbors**.\r\n\r\n## Meetings\r\n\r\n- First Thursday"}})
+	res, _ := e.submit(path, "save", url.Values{"tagline": {"A new tagline"}, "intro": {"Hello **neighbors**.\r\n\r\n## Meetings\r\n\r\n- First Thursday\r\n\r\n| Day | Where |\r\n|---|---|\r\n| Monday | Hall |"}})
 	wantStatus(t, "saving a draft", res, http.StatusSeeOther)
 	if _, err := os.Stat(filepath.Join(e.outDir, "index.html")); err == nil {
 		t.Error("saving a draft wrote the site")
 	}
+	if to := res.Header.Get("Location"); to != path+"/preview?done=saved" {
+		t.Errorf("saving a draft goes to %q, want the item's preview", to)
+	}
 	_, page := e.get(path)
-	mustContain(t, "the item's page", page, "On the site, with changes that aren&#39;t published", "A new tagline",
-		"<strong>neighbors</strong>", "<h2>Meetings</h2>", "by Sam Example")
+	mustContain(t, "the item's page", page, "Published, with unpublished changes", "A new tagline", "Preview and publish", "by Sam Example")
+	mustNotContain(t, "the item's page", page, `value="publish"`) // publishing is only on the preview, which has no fields
+	// The preview shows the saved draft as the site will, and offers to publish it.
+	_, page = e.get(path + "/preview")
+	mustContain(t, "the preview", page, "A new tagline", "<strong>neighbors</strong>", "<h2>Meetings</h2>", "<th>Day</th>",
+		`value="publish">Publish</button>`, "Keep editing")
+	mustNotContain(t, "the preview", page, "<textarea", `id="f-`)
 
 	res, _ = e.submit(path, "publish", nil)
 	wantStatus(t, "publishing", res, http.StatusSeeOther)
@@ -110,7 +118,9 @@ func TestEditDraftPublishRestore(t *testing.T) {
 	if len(versions) != 2 {
 		t.Fatalf("history shows %d versions, want 2", len(versions))
 	}
-	mustContain(t, "history", page, "on the site", "from a content folder", "by Sam Example")
+	mustContain(t, "history", page, "Published", "from a content folder", "by Sam Example")
+	// Formatted text is shown as the site shows it, not as it was typed.
+	mustContain(t, "history", page, "<strong>neighbors</strong>", "<h2>Meetings</h2>", "<li>First Thursday</li>", "<th>Day</th>", "<td>Hall</td>")
 	base := baseOnPage.FindStringSubmatch(page)[1]
 	res, _ = e.post(path+"/history", url.Values{"version": {versions[1][1]}, "base": {"1"}})
 	wantStatus(t, "restoring from an out-of-date history page", res, http.StatusConflict)
@@ -158,14 +168,12 @@ func TestEditRefused(t *testing.T) {
 		{"title far too long", news, url.Values{"title": {strings.Repeat("a", 151)}}, "Title: longer than 150 characters"},
 	}
 	for _, tt := range tests {
-		for _, action := range []string{"save", "publish"} {
-			res, page := e.submit(tt.path, action, tt.change)
-			if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, tt.want) || !strings.Contains(page, `aria-invalid="true"`) {
-				t.Errorf("%s (%s): status %d, want 422 with %q on the page", tt.name, action, res.StatusCode, tt.want)
-			}
-			if strings.Contains(page, "<script>alert") {
-				t.Errorf("%s: the page shows the submitted HTML unescaped", tt.name)
-			}
+		res, page := e.submit(tt.path, "save", tt.change)
+		if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, tt.want) || !strings.Contains(page, `aria-invalid="true"`) {
+			t.Errorf("%s: status %d, want 422 with %q on the page", tt.name, res.StatusCode, tt.want)
+		}
+		if strings.Contains(page, "<script>alert") {
+			t.Errorf("%s: the page shows the submitted HTML unescaped", tt.name)
 		}
 	}
 	items, err := e.st.Items(context.Background())
@@ -216,14 +224,22 @@ func TestEventLifecycle(t *testing.T) {
 	mustContain(t, "the new-event form", page, `type="datetime-local"`, "New event")
 
 	form := url.Values{"action": {"publish"}, "base": {"0"}, "title": {"Meeting"}, "start": {"2027-01-07T19:00"}}
-	res, page := e.post("/new/event", form)
-	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, "same title and start") {
-		t.Fatalf("publishing a second event with the same title and start: status %d, want 422 naming the clash", res.StatusCode)
+	res, _ := e.post("/new/event", form)
+	wantStatus(t, "publishing a new event that was never saved", res, http.StatusBadRequest)
+	form.Set("action", "save")
+	form.Set("token", "form-1")
+	res, _ = e.post("/new/event", form)
+	wantStatus(t, "saving a new event", res, http.StatusSeeOther)
+	// The same form sent again (after the browser's Back button) saves to the
+	// same event; it doesn't add another.
+	first := res.Header.Get("Location")
+	res, _ = e.post("/new/event", form)
+	if again := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || again != first {
+		t.Errorf("sending the new-event form twice: status %d, goes to %q, want %q again", res.StatusCode, again, first)
 	}
-	// It was kept as a draft; fix it there and publish.
 	_, list := e.get("/")
-	if strings.Count(list, ">Meeting</a>") != 2 || !strings.Contains(list, "Draft, not on the site") {
-		t.Fatal("the refused event isn't listed as a draft")
+	if strings.Count(list, ">Meeting</a>") != 2 || !strings.Contains(list, "Draft") {
+		t.Fatal("the new event isn't listed as a draft")
 	}
 	var path string
 	for _, m := range itemLink.FindAllStringSubmatch(list, -1) {
@@ -231,12 +247,21 @@ func TestEventLifecycle(t *testing.T) {
 			path = m[1] // the later of the two
 		}
 	}
-	res, _ = e.submit(path, "publish", url.Values{"title": {"Potluck"}, "end": {"2027-01-07T21:00"}, "location": {"Park"}})
+	res, page = e.submit(path, "publish", nil)
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, "same title and start") {
+		t.Fatalf("publishing a second event with the same title and start: status %d, want 422 naming the clash", res.StatusCode)
+	}
+	// It's still a draft; fix it there, then publish. Fields sent with a publish
+	// are ignored: only the saved draft goes on the site.
+	res, _ = e.submit(path, "save", url.Values{"title": {"Potluck"}, "end": {"2027-01-07T21:00"}, "location": {"Park"}})
+	wantStatus(t, "saving the fixed event", res, http.StatusSeeOther)
+	res, _ = e.submit(path, "publish", url.Values{"title": {"Never saved"}})
 	wantStatus(t, "publishing the fixed event", res, http.StatusSeeOther)
+	mustNotContain(t, "index.html", e.site("index.html"), "Never saved")
 	mustContain(t, "index.html", e.site("index.html"), "Potluck", "Meeting", "Park")
 	mustContain(t, "calendar.ics", e.site("calendar.ics"), "SUMMARY:Potluck")
 
-	res, _ = e.submit(path, "publish", url.Values{"end": {"2027-01-07T18:00"}})
+	res, _ = e.submit(path, "save", url.Values{"end": {"2027-01-07T18:00"}})
 	wantStatus(t, "an end before the start", res, http.StatusUnprocessableEntity)
 
 	res, _ = e.submit(path, "takedown", nil)
@@ -244,7 +269,7 @@ func TestEventLifecycle(t *testing.T) {
 	mustNotContain(t, "index.html", e.site("index.html"), "Potluck")
 	mustNotContain(t, "calendar.ics", e.site("calendar.ics"), "Potluck")
 	_, page = e.get(path)
-	mustContain(t, "the item after taking it down", page, "Draft, not on the site")
+	mustContain(t, "the item after taking it down", page, "Draft")
 
 	res, _ = e.submit(path, "discard", nil)
 	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/?") {
@@ -267,7 +292,7 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 	_, page := e.get(path)
 	base := baseOnPage.FindStringSubmatch(page)[1]
 	form := url.Values{"base": {base}, "action": {"publish"}, "title": {"Changed"}, "date": {"2026-12-10"}}
-	pages := []string{"/", path, path + "/history", "/new/event", "/new/news"}
+	pages := []string{"/", path, path + "/preview", path + "/history", "/new/event", "/new/news"}
 	posts := []string{path, path + "/history", "/new/news"}
 
 	// A role that may edit but not publish, and one that may do nothing.
@@ -279,7 +304,7 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 		res, _ := e.post(path, form)
 		wantStatus(t, action+" without the permission to publish", res, http.StatusForbidden)
 	}
-	if _, page = e.get(path); strings.Contains(page, "Save and publish") || strings.Contains(page, "Take off the site") {
+	if _, page = e.get(path); strings.Contains(page, `value="publish"`) || strings.Contains(page, ">Unpublish<") {
 		t.Error("the form offers publishing to someone who may not publish")
 	}
 	rolePermissions[RoleEditor] = nil
@@ -319,27 +344,36 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 }
 
 // TestPublishWhenSiteCantBeWritten: if the pages can't be written after a
-// publish, the person is told the change is saved, and publishing again without
-// a change writes the pages.
+// publish, the person is told the change is saved, and the list of content says
+// the site is out of date until a publish writes its pages.
 func TestPublishWhenSiteCantBeWritten(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("the administrator can write to a read-only folder")
 	}
 	e := newSignedInEditor(t, RoleEditor)
 	path := e.itemPath("Coat drive")
+	res, _ := e.submit(path, "save", url.Values{"title": {"Glove drive"}})
+	wantStatus(t, "saving the draft", res, http.StatusSeeOther)
 	if err := os.Chmod(e.outDir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	res, page := e.submit(path, "publish", url.Values{"title": {"Glove drive"}})
+	res, page := e.submit(path, "publish", nil)
 	if err := os.Chmod(e.outDir, 0o700); err != nil { //nolint:gosec // the test's own folder
 		t.Fatal(err)
 	}
 	wantStatus(t, "a publish with a read-only output folder", res, http.StatusInternalServerError)
 	mustContain(t, "the page after it", page, "Your change is saved")
 
+	// The list of content says the site is out of date until a publish works.
+	_, page = e.get("/")
+	mustContain(t, "the list while the site is behind", page, "The site is out of date")
+	res, _ = e.submit(path, "save", url.Values{"title": {"Mitten drive"}})
+	wantStatus(t, "saving another draft", res, http.StatusSeeOther)
 	res, _ = e.submit(path, "publish", nil)
-	wantStatus(t, "publishing again without a change", res, http.StatusSeeOther)
-	if !strings.Contains(e.site("index.html"), "Glove drive") {
-		t.Error("publishing again didn't write the site's pages")
+	wantStatus(t, "publishing once the folder is writable", res, http.StatusSeeOther)
+	if !strings.Contains(e.site("index.html"), "Mitten drive") {
+		t.Error("the later publish didn't write the site's pages")
 	}
+	_, page = e.get("/")
+	mustNotContain(t, "the list once the site is up to date", page, "The site is out of date")
 }

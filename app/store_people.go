@@ -20,7 +20,7 @@ func (s *Store) UserByID(ctx context.Context, id int64) (*User, error) {
 
 // stillAdmin checks, inside a change to someone's account, that the admin
 // making it may still do so: if two admins change each other's accounts at the
-// same moment (turn off, demote, start the sign-in over), only the first change
+// same moment (deactivate, demote, reset the sign-in), only the first change
 // happens, so an admin always remains. An actor of 0 is the command line, which
 // may.
 func stillAdmin(ctx context.Context, tx *sql.Tx, actor int64) error {

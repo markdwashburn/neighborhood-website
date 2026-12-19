@@ -60,6 +60,14 @@ func (s *Server) confirmed(w http.ResponseWriter, r *http.Request, p Permission)
 	return nil
 }
 
+// account shows the signed-in person who they're signed in as, and the links
+// to change how they sign in.
+func (s *Server) account(w http.ResponseWriter, r *http.Request) {
+	if user := s.signedIn(w, r); user != nil {
+		s.render(w, r, http.StatusOK, "account", &view{Title: "Your account", User: user})
+	}
+}
+
 func (s *Server) confirmPage(w http.ResponseWriter, r *http.Request, status int, user *User, next, problem string) {
 	s.render(w, r, status, "confirm", &confirmView{
 		view: view{Title: "Confirm it's you", User: user, Problem: problem},
@@ -67,7 +75,7 @@ func (s *Server) confirmPage(w http.ResponseWriter, r *http.Request, status int,
 }
 
 // nextPage returns where the confirm page goes on to: the page asked for if
-// it's one of ours that needs confirming, the start page otherwise.
+// it's one of ours that needs confirming, Site content otherwise.
 func nextPage(next string) string {
 	if confirmable.MatchString(next) {
 		return next
@@ -97,7 +105,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowed {
-		s.confirmPage(w, r, http.StatusTooManyRequests, user, next, "Too many tries. Wait a few minutes, then try again.")
+		s.confirmPage(w, r, http.StatusTooManyRequests, user, next, "Too many attempts. Wait a few minutes, then try again.")
 		return
 	}
 	code := normalizeCode(r.PostFormValue("code"))

@@ -29,12 +29,25 @@ change every 30 seconds.
 
 You are signed out after 2 hours without use, and 8 hours after signing in. If you
 lose your authenticator and your recovery codes, or forget your password, ask an
-admin to start your sign-in over.
+admin to reset your sign-in.
+
+## Find your way around
+
+The top of every page has the same links:
+
+- The site's icon and name, and **Site content**, go to the list of everything you
+  can edit: the general text, events and news. Each item shows whether it's published.
+- **People** (admins only) lists everyone who can sign in.
+- **Your account** shows who you're signed in as and how you sign in.
+- **Sign out**, next to your name, ends your session on this device.
+
+The link for the part you're in is underlined. Pages further in have a
+**← Back to …** link above their heading.
 
 ## Change your password or get new recovery codes
 
-1. On the editor's start page, under **Your account**, select **Change your
-   password** or **Get new recovery codes**.
+1. Select **Your account**, then **Change your password** or **Get new recovery
+   codes**.
 1. If the editor asks you to confirm it's you, enter your password and the code your
    authenticator app is showing. A code works once: if you signed in with the current
    one, wait for the next.
@@ -45,22 +58,22 @@ Changing your password signs you out on your other devices.
 
 ## Invite someone (admins)
 
-1. On the editor's start page, select **People**, then **Invite someone**.
+1. Select **People**, then **Invite someone**.
 1. Enter their name and email address, and choose a role: an editor changes and
    publishes content; an admin can also invite people and change accounts.
 1. Send them the link the page shows, yourself: nothing is emailed. The link works
-   once, for one hour, and is shown only now. If it's lost or too old, open the
-   person on the People page and select **Make a new link**.
+   once, for one hour, and is shown only once. If it's lost or too old, open the
+   person on the People page and select **Create new link**.
 
 ## Change someone's account (admins)
 
 On the People page, select the person. You can't change your own account there.
 
-- **Start sign-in over**: for someone who forgot their password, or lost their
+- **Reset sign-in**: for someone who forgot their password, or lost their
   authenticator and recovery codes. You get a new link to send them.
 - **Change role**: applies at once.
-- **Turn account off**: signs them out and stops them signing in. What they wrote
-  stays. **Turn account on** undoes it.
+- **Deactivate account**: signs them out and stops them signing in. What they wrote
+  stays. **Reactivate account** undoes it.
 
 ## Change the general text, an event or a news item
 
@@ -68,10 +81,14 @@ On the People page, select the person. You can't change your own account there.
    the site's general text.
 1. Change the fields. The introduction and news text can use light formatting,
    described under the field.
-1. Select **Save draft**. Nothing on the site changes yet. The page shows a preview
-   of the formatted text (for an event, its date line).
-1. When it looks right, select **Save and publish**. The site shows the change right
-   away.
+1. Select **Save and preview**. Your change is saved as a draft, and nothing on the
+   site changes yet. The preview page shows the draft with its text formatted as
+   the site formats it.
+1. If it looks right, select **Publish**. The site shows the change right away. If
+   not, select **Keep editing**, change the fields, and save again.
+
+You can leave a draft and come back: open the item and select **Preview and
+publish**.
 
 If a field has a problem, nothing is saved: the page lists what to fix and marks the
 fields.
@@ -79,19 +96,20 @@ fields.
 ## Add an event or a news item
 
 1. In the editor's list, select **Add an event** or **Add a news item**.
-1. Fill in the fields, then select **Save draft** or **Save and publish**.
+1. Fill in the fields, then select **Save and preview**.
+1. Check the preview, then select **Publish**.
 
-## Take an event or a news item off the site
+## Unpublish an event or a news item
 
 1. Open the item.
-1. Under "Other actions", select **Take off the site**.
+1. Under "Other actions", select **Unpublish**. This removes it from the site.
 
 The item stays in the editor as a draft, so you can publish it again later.
 
 ## Discard changes you haven't published
 
 1. Open the item.
-1. Under "Other actions", select **Discard this draft**.
+1. Under "Other actions", select **Discard draft**.
 
 The site keeps showing the published version. An item that isn't on the site is
 removed from the editor.
@@ -99,8 +117,8 @@ removed from the editor.
 ## Go back to an earlier version
 
 1. Open the item and select **History**.
-1. Find the version you want and select **Copy this version into the draft**.
-1. Check the draft, then select **Save and publish**.
+1. Find the version you want and select **Restore as draft**.
+1. Open the item, select **Preview and publish**, check it, then select **Publish**.
 
 ## If your save is refused
 
