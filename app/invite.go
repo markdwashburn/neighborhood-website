@@ -1,13 +1,14 @@
 package main
 
 // Sign-up links: how an admin adds a person, or starts someone's sign-in over,
-// from the command line.
+// from the command line or the editor's People pages.
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -16,31 +17,36 @@ import (
 // enrolled, it makes a new link in place of the old one. For someone who has
 // enrolled, it does that only with reset, which first removes their password,
 // authenticator and recovery codes: the way back in for a person who lost them.
-func Invite(ctx context.Context, st *Store, email, name string, role Role, reset bool, editorURL string, now time.Time) (string, error) {
+// actor is the admin who asked, or 0 for the command line. It returns
+// errNotAllowed if actor is no longer an admin, and a refused error (or
+// errEmailTaken) when the person's account doesn't allow it.
+func Invite(ctx context.Context, st *Store, actor int64, email, name string, role Role, reset bool, editorURL string, now time.Time) (string, error) {
 	base, _, err := editorAddress(editorURL)
 	if err != nil {
 		return "", err
 	}
 	email = normalizeEmail(email)
-	if !emailLike.MatchString(email) || len(email) > 254 {
-		return "", fmt.Errorf("%q doesn't look like an email address", email)
+	if err := checkEmail(email); err != nil {
+		return "", err
 	}
 	user, err := st.UserByEmail(ctx, email)
 	var id int64
 	switch {
 	case errors.Is(err, errNotFound) && reset:
-		return "", fmt.Errorf("nobody has the email address %q", email)
+		return "", refused(fmt.Sprintf("nobody has the email address %q", email))
 	case errors.Is(err, errNotFound):
-		if name == "" || len(name) > 100 {
-			return "", errors.New("give the person's name (up to 100 characters)")
+		if err := checkName(name); err != nil {
+			return "", err
 		}
 		id, err = st.CreateUser(ctx, email, name, role, now)
 	case err != nil:
+	case user.Disabled:
+		return "", refused(email + "'s account is turned off")
 	case user.Role != role:
-		return "", fmt.Errorf("%s has the role %q, not %q", email, user.Role, role)
+		return "", refused(fmt.Sprintf("%s has the role %q, not %q", email, user.Role, role))
 	case reset:
-		id, err = user.ID, st.ResetSignIn(ctx, user.ID, now)
-	case user.PasswordHash != "":
+		id = user.ID
+	case user.Enrolled():
 		return "", fmt.Errorf("%w, and has set up their sign-in (to start that over, add -reset)", errEmailTaken)
 	default:
 		id = user.ID
@@ -49,13 +55,35 @@ func Invite(ctx context.Context, st *Store, email, name string, role Role, reset
 		return "", err
 	}
 	token := newToken()
-	if err := st.AddEnrollment(ctx, id, hashSecret(token), now.Add(enrollmentFor)); err != nil {
+	if err := st.AddEnrollment(ctx, actor, id, reset, hashSecret(token), now.Add(enrollmentFor), now); err != nil {
 		return "", err
 	}
-	if err := st.Audit(ctx, id, "invited", "role "+string(role), now); err != nil {
+	if err := st.Audit(ctx, actor, "invited", personRef(id)+", role "+string(role), now); err != nil {
 		return "", err
 	}
 	return base + "/enroll/" + token, nil
+}
+
+// refused is why Invite won't make a link for an account as it is now: not a
+// failure of the site.
+type refused string
+
+func (r refused) Error() string { return string(r) }
+
+// checkEmail says what's wrong with a new person's email address, or nil.
+func checkEmail(email string) error {
+	if !emailLike.MatchString(email) || len(email) > 254 {
+		return fmt.Errorf("%q doesn't look like an email address", email)
+	}
+	return nil
+}
+
+// checkName says what's wrong with a new person's name, or nil.
+func checkName(name string) error {
+	if strings.TrimSpace(name) == "" || len(name) > 100 || strings.ContainsAny(name, "\r\n") {
+		return errors.New("give the person's name (up to 100 characters)")
+	}
+	return nil
 }
 
 // emailLike is a loose check: something, an @, something with a dot.

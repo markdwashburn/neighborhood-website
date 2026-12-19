@@ -97,6 +97,27 @@ title: Posted by a stranger
 date: 2026-12-10
 HTTP 401
 
+# The same goes for the People and account pages.
+GET {{editor}}/people
+HTTP 303
+Location: /login
+
+GET {{editor}}/account/password
+HTTP 303
+Location: /login
+
+POST {{editor}}/people/new
+Sec-Fetch-Site: same-origin
+[FormParams]
+name: Invited by a stranger
+email: stranger@example.org
+role: admin
+HTTP 401
+
+POST {{editor}}/account/codes
+Sec-Fetch-Site: same-origin
+HTTP 401
+
 # A form larger than the editor accepts is turned away by the web server.
 POST {{editor}}/login
 Sec-Fetch-Site: same-origin
@@ -168,4 +189,8 @@ Sec-Fetch-Site: same-origin
 email: six@example.org
 password: x
 code: 000000
+HTTP 429
+
+# The "confirm it's you" page shares that limit.
+GET {{editor}}/confirm
 HTTP 429

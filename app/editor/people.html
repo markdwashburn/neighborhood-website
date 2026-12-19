@@ -1,0 +1,10 @@
+{{define "main" -}}
+    <p>Everyone who can sign in to the editor, or could before.</p>
+    <ul class="items">
+      {{- range .People}}
+      <li><a href="/people/{{.ID}}">{{.Name}}</a>{{if .You}} (you){{end}} <span class="meta">{{.Email}} · {{.Role}} · {{.Status}}</span></li>
+      {{- end}}
+    </ul>
+    <p><a href="/people/new">Invite someone</a></p>
+    <p><a href="/">Back to the editor's start page</a></p>
+{{- end}}

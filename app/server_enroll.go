@@ -23,7 +23,8 @@ type enrollView struct {
 // codesView shows a person's new recovery codes, once.
 type codesView struct {
 	view
-	Codes []string
+	Codes    []string
+	Replaced bool // these take the place of earlier codes (not a first enrollment)
 }
 
 // enrollee returns the person an enrollment link is for, with their
@@ -92,13 +93,8 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	ctx, now := r.Context(), s.now()
 	password := r.PostFormValue("password")
 	_, codeOK := totpStep(secret, normalizeCode(r.PostFormValue("code")), now)
-	var problem string
-	switch err := checkNewPassword(password); {
-	case err != nil:
-		problem = "Choose another password: " + err.Error() + "."
-	case password != r.PostFormValue("confirm"):
-		problem = "The two passwords aren't the same. Type them again."
-	case !codeOK:
+	problem := passwordProblem(password, r.PostFormValue("confirm"))
+	if problem == "" && !codeOK {
 		problem = "That code isn't right. Enter the six-digit code your authenticator app is showing."
 	}
 	if problem != "" {
@@ -107,13 +103,9 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	codes := newRecoveryCodes()
-	hashes := make([][]byte, len(codes))
-	for i, c := range codes {
-		hashes[i] = hashSecret(normalizeCode(c))
-	}
 	// The code typed here still works for signing in straight away: it only
 	// showed that the authenticator is set up.
-	err := s.st.CompleteEnrollment(ctx, hashSecret(r.PathValue("token")), hashPassword(password), hashes, now)
+	err := s.st.CompleteEnrollment(ctx, hashSecret(r.PathValue("token")), hashPassword(password), recoveryHashes(codes), now)
 	if errors.Is(err, errNotFound) { // used a moment ago, by a second press of the button perhaps
 		s.linkGone(w, r)
 		return
@@ -123,5 +115,5 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.InfoContext(ctx, "enrolled", "user", user.ID)
-	s.render(w, r, http.StatusOK, "codes", &codesView{view{Title: "Save your recovery codes"}, codes})
+	s.render(w, r, http.StatusOK, "codes", &codesView{view{Title: "Save your recovery codes"}, codes, false})
 }

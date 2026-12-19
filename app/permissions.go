@@ -10,7 +10,7 @@ type Permission string
 const (
 	PermEditContent Permission = "content.edit"    // change drafts
 	PermPublish     Permission = "content.publish" // put a draft on the site
-	PermManageUsers Permission = "users.manage"    // invite and remove people
+	PermManageUsers Permission = "users.manage"    // invite people and change their accounts
 )
 
 // Role is a named set of permissions, as stored in users.role.
@@ -44,3 +44,10 @@ func (r Role) Valid() bool {
 	_, ok := rolePermissions[r]
 	return ok
 }
+
+// ManagesUsers reports whether the person may invite people and change their
+// accounts; the editor's start page uses it to decide whether to link to People.
+func (u *User) ManagesUsers() bool { return u.Role.Can(PermManageUsers) }
+
+// Enrolled reports whether the person has set up their sign-in.
+func (u *User) Enrolled() bool { return u.PasswordHash != "" }

@@ -36,13 +36,17 @@ from an authenticator app, or a recovery code in place of that code.
 
 **Rules:**
 
-- Nobody can sign up by themselves. An admin is added from the command line, which
-  prints a sign-up link.
+- Nobody can sign up by themselves. An admin invites people on the editor's People
+  page; the first admin is added from the command line. Either way gives a sign-up
+  link, which isn't emailed.
 - A sign-up link works once, for one hour. Making a new one cancels the old one.
 - A password has 12 to 128 characters.
 - Setting up gives ten recovery codes, shown once. Each works once.
 - An authenticator code works once.
-- Every signed-in person can edit and publish.
+- Every signed-in person can edit and publish. See
+  [People and roles](#people-and-roles) for what admins can do besides.
+- Each sign-in gives the browser a second cookie, kept for a year, that marks it as
+  one the person has used. It lets nobody in.
 
 **Refused:**
 
@@ -51,10 +55,64 @@ from an authenticator app, or a recovery code in place of that code.
 - Repeated failures for one account: growing waits of up to 15 minutes, with "Too
   many tries. Wait a few minutes, then try again." The wait applies to the right
   password too. An account is never locked for good.
-- More than 10 requests a minute to the sign-in and sign-up pages from one address
+- Failures are counted separately for each browser the person has signed in from
+  before, and together for all other browsers. A stranger's failures make only those
+  other browsers wait.
+- More than 10 requests a minute to the sign-in, confirm and sign-up pages from one address
   (after a first 5): the web server answers 429 Too Many Requests.
 - Failures stop counting after 24 hours. The first 3 failures carry no wait.
 - A used, expired or unknown sign-up link: "This link doesn't work".
+
+## People and roles
+
+**What it does:** Admins see everyone with an account on the People page, invite
+people, and change their accounts.
+
+**Rules:**
+
+- There are two roles. An editor edits and publishes. An admin can also use the
+  People page.
+- Inviting takes a name, an email address and a role, and shows a sign-up link once.
+  Nothing is emailed: the admin sends the link.
+- For someone who hasn't set up their sign-in, an admin can make a new link.
+- Starting a person's sign-in over removes their password, authenticator and recovery
+  codes, signs them out everywhere, forgets their browsers and shows a new link.
+- A role change applies from the person's next page.
+- Turning an account off signs the person out everywhere and cancels their sign-up
+  link. Their password and authenticator are kept, and what they wrote keeps their
+  name. Turning it on again lets them sign in as before.
+- Accounts are never deleted.
+
+**Refused:**
+
+- Any People page for someone who isn't an admin: "Your account isn't allowed to do
+  that."
+- An admin changing their own account on the People page, so that an admin always
+  remains.
+- An invitation without a name, with something that isn't an email address, or for an
+  address that already has an account.
+- A new link or a fresh start for an account that's turned off.
+
+## Your own account
+
+**What it does:** Every signed-in person can change their password and get new
+recovery codes.
+
+**Rules:**
+
+- A new password follows the same rules as the first, and is typed twice. Changing it
+  signs the person out everywhere except in the browser they changed it in.
+- New recovery codes replace the old ones, which stop working.
+- These pages and the People pages ask for the password and an authenticator code
+  again ("Confirm it's you") unless the person signed in or confirmed in the last
+  10 minutes. A recovery code isn't accepted there.
+
+**Refused:**
+
+- A wrong password or code on the confirm page, with the same growing waits as at
+  sign-in, counted per person.
+- A form sent to one of these pages more than 10 minutes after the last check: nothing
+  is changed, and the confirm page is shown.
 
 ## Sessions
 
@@ -228,8 +286,10 @@ content folder; the editor trims them), and a form over 128 KB.
 **Rules:**
 
 - It records sign-ins (and when a recovery code was used), sign-outs, sign-up links
-  made and used, sign-ins started over, each draft saved, publish, take-down and
+  made and used, sign-ins started over, accounts turned off and on, role changes,
+  password changes, new recovery codes, each "confirm it's you", each draft saved, publish, take-down and
   discard with who did it, and any request refused because the person's role doesn't
   allow it.
 - Failed sign-ins are in the editor's log, not in this record.
-- It never holds passwords, codes, tokens or the text people wrote.
+- It never holds passwords, codes, tokens or the text people wrote. A line about
+  another person's account names that person by number, not by email address.

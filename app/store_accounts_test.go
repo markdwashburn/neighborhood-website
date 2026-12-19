@@ -18,7 +18,7 @@ func addTestUser(t *testing.T, st *Store, email string, role Role) int64 {
 		t.Fatalf("CreateUser() error = %v", err)
 	}
 	link := []byte("link for " + email)
-	if err := st.AddEnrollment(ctx, id, link, testNow.Add(time.Hour)); err != nil {
+	if err := st.AddEnrollment(ctx, 0, id, false, link, testNow.Add(time.Hour), testNow); err != nil {
 		t.Fatalf("AddEnrollment() error = %v", err)
 	}
 	if err := st.CompleteEnrollment(ctx, link, "hash", [][]byte{[]byte("code for " + email)}, testNow); err != nil {
@@ -62,10 +62,10 @@ func TestEnrollmentLink(t *testing.T) {
 	}
 	first, second := []byte("first"), []byte("second")
 	expires := testNow.Add(time.Hour)
-	if err := st.AddEnrollment(ctx, id, first, expires); err != nil {
+	if err := st.AddEnrollment(ctx, 0, id, false, first, expires, testNow); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddEnrollment(ctx, id, second, expires); err != nil {
+	if err := st.AddEnrollment(ctx, 0, id, false, second, expires, testNow); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.EnrollmentUser(ctx, first, testNow); !errors.Is(err, errNotFound) {

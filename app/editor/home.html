@@ -34,9 +34,13 @@
 
     <h2>Your account</h2>
     <p>You're signed in as {{.User.Name}} ({{.User.Email}}), with the role "{{.User.Role}}".</p>
-    <form method="post" action="/logout">
-      <p><button type="submit">Sign out</button></p>
-    </form>
+    <ul class="items">
+      <li><a href="/account/password">Change your password</a></li>
+      <li><a href="/account/codes">Get new recovery codes</a></li>
+      {{- if .User.ManagesUsers}}
+      <li><a href="/people">People</a> <span class="meta">Invite someone or change an account.</span></li>
+      {{- end}}
+    </ul>
     <form method="post" action="/logout-everywhere">
       <p><button type="submit" class="quiet">Sign out on every device</button></p>
     </form>

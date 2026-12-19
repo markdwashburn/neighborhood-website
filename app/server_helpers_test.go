@@ -133,7 +133,7 @@ func (e *editor) code(a account) string {
 // invite adds a person and returns their enrollment link's path.
 func (e *editor) invite(email string, role Role) string {
 	e.t.Helper()
-	link, err := Invite(context.Background(), e.st, email, "Sam Example", role, false, e.url, e.now)
+	link, err := Invite(context.Background(), e.st, 0, email, "Sam Example", role, false, e.url, e.now)
 	if err != nil {
 		e.t.Fatalf("Invite() error = %v", err)
 	}
@@ -148,7 +148,12 @@ var (
 // enroll invites a person and goes through their enrollment.
 func (e *editor) enroll(email string, role Role) account {
 	e.t.Helper()
-	path := e.invite(email, role)
+	return e.enrollAt(e.invite(email, role), email)
+}
+
+// enrollAt goes through the enrollment at a link's path.
+func (e *editor) enrollAt(path, email string) account {
+	e.t.Helper()
 	res, page := e.get(path)
 	m := secretOnPage.FindStringSubmatch(page)
 	if res.StatusCode != http.StatusOK || m == nil {

@@ -81,7 +81,7 @@ func TestSignInRefused(t *testing.T) {
 	for _, tt := range tests {
 		// Start each try without earlier failures, so that the slow-down (which has
 		// its own test) doesn't kick in.
-		if err := e.st.ClearLoginFailures(context.Background(), hashSecret(tt.who.email)); err != nil {
+		if err := e.st.ClearLoginFailures(context.Background(), tryKey("email", tt.who.email)); err != nil {
 			t.Fatal(err)
 		}
 		res, page := e.post("/login", url.Values{"email": {tt.who.email}, "password": {tt.password}, "code": {tt.code}})
@@ -289,16 +289,16 @@ func TestResetSignIn(t *testing.T) {
 	sam := e.enroll("sam@example.org", RoleAdmin)
 	wantStatus(t, "signing in", e.signIn(sam, testPassword, e.code(sam)), http.StatusSeeOther)
 
-	if _, err := Invite(ctx, e.st, sam.email, "", RoleAdmin, false, e.url, e.now); err == nil {
+	if _, err := Invite(ctx, e.st, 0, sam.email, "", RoleAdmin, false, e.url, e.now); err == nil {
 		t.Error("Invite() without reset gave an enrolled person a new link")
 	}
-	if _, err := Invite(ctx, e.st, sam.email, "", RoleEditor, true, e.url, e.now); err == nil {
+	if _, err := Invite(ctx, e.st, 0, sam.email, "", RoleEditor, true, e.url, e.now); err == nil {
 		t.Error("Invite() with reset changed a person's role")
 	}
-	if _, err := Invite(ctx, e.st, "nobody@example.org", "", RoleAdmin, true, e.url, e.now); err == nil {
+	if _, err := Invite(ctx, e.st, 0, "nobody@example.org", "", RoleAdmin, true, e.url, e.now); err == nil {
 		t.Error("Invite() with reset accepted an unknown email address")
 	}
-	link, err := Invite(ctx, e.st, sam.email, "", RoleAdmin, true, e.url, e.now)
+	link, err := Invite(ctx, e.st, 0, sam.email, "", RoleAdmin, true, e.url, e.now)
 	if err != nil {
 		t.Fatalf("Invite() with reset: error = %v", err)
 	}

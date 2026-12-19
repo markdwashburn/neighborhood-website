@@ -12,10 +12,13 @@
   <header class="site-header">
     <div class="wrap header-inner">
       {{- if .User}}
-      <a class="site-name" href="/">{{.SiteName}} editor</a>
-      <span class="meta">Signed in as {{.User.Name}}</span>
+      <a class="site-name" href="/">{{template "icon"}}{{.SiteName}} editor</a>
+      <form class="account" method="post" action="/logout">
+        <span class="meta">Signed in as {{.User.Name}}</span>
+        <button type="submit" class="quiet">Sign out</button>
+      </form>
       {{- else}}
-      <span class="site-name">{{.SiteName}} editor</span>
+      <span class="site-name">{{template "icon"}}{{.SiteName}} editor</span>
       {{- end}}
     </div>
   </header>
@@ -32,3 +35,19 @@
   </main>
 </body>
 </html>
+{{- /* The role chooser, shared by the invite form and a person's page. */ -}}
+{{define "role" -}}
+<label for="role">Role</label>
+        <select id="role" name="role" aria-describedby="role-help">
+          <option value="editor"{{if eq . "editor"}} selected{{end}}>editor</option>
+          <option value="admin"{{if eq . "admin"}} selected{{end}}>admin</option>
+        </select>
+        <span id="role-help" class="meta">An editor changes and publishes content. An admin can also invite people and change their accounts.</span>
+{{- end}}
+
+{{/* The site's icon, the same one as in the public site's header. */}}
+{{define "icon" -}}
+<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+  <path fill="currentColor" d="M21 3c-9.5 0-17 4.5-17 12.5 0 1.6.4 3 1.1 4.2L3 21.8 4.2 23l2.1-2.1c1.2.7 2.6 1.1 4.2 1.1C18.5 22 21 13 21 3Zm-10.5 17c-1 0-2-.3-2.8-.7l6.6-6.6-1.4-1.4-6.6 6.6c-.4-.8-.7-1.8-.7-2.9C5.6 9.3 11.4 5.4 19 5c-.4 8.6-3 15-8.5 15Z"/>
+</svg>
+{{- end}}

@@ -88,7 +88,9 @@ The archive holds `content.json` and `images/`.
 
 ## Add an admin
 
-Nobody can sign up by themselves. With the site running:
+Nobody can sign up by themselves. Once there's an admin, they invite everyone else
+in the editor: see [Edit the site](edit-the-site.md#invite-someone-admins). For the
+first admin, with the site running:
 
 ```sh
 docker compose run --rm app create-admin -email sam@example.org -name "Sam Example"
@@ -100,8 +102,9 @@ before they've finished prints a new link and cancels the old one.
 
 ## Start someone's sign-in over
 
-If an admin loses both their authenticator and their recovery codes, or forgets
-their password:
+Another admin can do this on the People page. If there's no other admin, and an
+admin loses both their authenticator and their recovery codes, or forgets their
+password:
 
 ```sh
 docker compose run --rm app create-admin -reset -email sam@example.org
