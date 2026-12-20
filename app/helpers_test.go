@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -108,6 +109,9 @@ func mustNotContain(t *testing.T, name, text string, unwanted ...string) {
 		}
 	}
 }
+
+// uuid4 matches a random (version 4) UUID.
+var uuid4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // before reports whether first appears before second in text.
 func before(text, first, second string) bool {

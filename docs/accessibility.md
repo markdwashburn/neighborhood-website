@@ -19,7 +19,7 @@ level AA.
 - Every link, button and field can be reached with Tab, in the order it appears on
   the page, and used with Enter or Space.
 - Whatever has focus shows a clear ring around it.
-- On the public site, the first Tab stop is **Skip to content**, which jumps past the
+- On the public site and in the editor, the first Tab stop is **Skip to content**, which jumps past the
   header.
 - A table that scrolls sideways can be reached with Tab and scrolled with the arrow
   keys.
@@ -28,7 +28,7 @@ level AA.
 
 ## Finding your way
 
-- The header is the same on every page: the site's name links to the start, and the
+- The header is the same on every page: the site's name links to the Site content page, and the
   link for the part you're in is marked, for the eye and for screen readers.
 - In the editor, a page further in has a "Back to …" link above its heading that
   names where it goes.

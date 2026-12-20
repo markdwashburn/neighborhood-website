@@ -12,14 +12,14 @@ import (
 )
 
 const editJSON = `{
-	"schemaVersion": 2,
+	"schemaVersion": 3,
 	"siteName": "Maple Hill Neighborhood",
 	"tagline": "Good neighbors",
 	"intro": "First paragraph.",
 	"siteUrl": "https://example.org",
 	"timeZone": "America/New_York",
 	"events": [{"title": "Meeting", "start": "2027-01-07T19:00", "location": "Library"}],
-	"news": [{"date": "2026-12-10", "title": "Coat drive", "summary": "Details."}]
+	"news": [{"published": "2026-12-10T15:00:00Z", "title": "Coat drive", "text": "Details."}]
 }`
 
 // newSignedInEditor returns an editor whose site has content, with a person of
@@ -84,7 +84,7 @@ func (e *editor) site(name string) string {
 	return string(data)
 }
 
-// TestEditDraftPublishRestore follows the site's general text from a draft to
+// TestEditDraftPublishRestore follows the site's details from a draft to
 // the site, and back to its first version through the history.
 func TestEditDraftPublishRestore(t *testing.T) {
 	e := newSignedInEditor(t, RoleEditor)
@@ -161,10 +161,13 @@ func TestEditRefused(t *testing.T) {
 		want       string
 	}{
 		{"script in the introduction", site, url.Values{"intro": {"Hi <script>alert(1)</script>"}}, "Introduction: HTML isn&#39;t supported"},
-		{"unsafe link", news, url.Values{"summary": {"[click](javascript:alert(1))"}}, "Text: links must start with https:// or mailto:"},
+		{"unsafe link", news, url.Values{"text": {"[click](javascript:alert(1))"}}, "Text: links must start with https:// or mailto:"},
 		{"no title", news, url.Values{"title": {""}}, "Title: required"},
-		{"bad date", news, url.Values{"date": {"tomorrow"}}, "Date: must look like 2026-12-10"},
-		{"link that isn't https", site, url.Values{"social.facebook": {"http://www.facebook.com/"}}, "Facebook page: must be a complete address"},
+		{"link that isn't https", site, url.Values{"links.0.url": {"http://www.facebook.com/"}}, "Link 1 address: must be a complete address"},
+		{"link text without an address", site, url.Values{"links.2.text": {"Our newsletter"}}, "Link 1 address: required"},          // the site has no links yet, so this row moves up to be the first
+		{"link that isn't an address", site, url.Values{"links.1.url": {"facebook"}}, "Link 1 address: must be a complete address"}, // moved up too
+		{"link without a site name", site, url.Values{"links.0.url": {"https://:8080/"}}, "Link 1 address: must be a complete address"},
+		{"link too long to make a text from", site, url.Values{"links.0.url": {"https://" + strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60) + ".example/"}}, "Link 1 text: required: this address is too long"},
 		{"title far too long", news, url.Values{"title": {strings.Repeat("a", 151)}}, "Title: longer than 150 characters"},
 	}
 	for _, tt := range tests {
@@ -197,16 +200,16 @@ func TestEditConflict(t *testing.T) {
 
 	res, _ := e.submit(path, "save", url.Values{"title": {"Saved first"}})
 	wantStatus(t, "the first save", res, http.StatusSeeOther)
-	for _, action := range []string{"save", "publish", "discard", "takedown"} {
-		res, page = e.post(path, url.Values{"base": {stale}, "action": {action}, "title": {"Saved second"}, "date": {"2026-12-10"}})
+	for _, action := range []string{"save", "publish", "discard", "unpublish"} {
+		res, page = e.post(path, url.Values{"base": {stale}, "action": {action}, "title": {"Saved second"}})
 		if res.StatusCode != http.StatusConflict {
 			t.Errorf("%s from an out-of-date page: status %d, want 409", action, res.StatusCode)
 		}
 	}
 	// A button that sends no fields shows the item as it's stored now, not an empty form.
-	mustContain(t, "the conflict page after a take-down", page, "Someone else changed this", "Saved first")
+	mustContain(t, "the conflict page after an unpublish", page, "Someone else changed this", "Saved first")
 	// Saving the same out-of-date page again is refused again.
-	res, page = e.post(path, url.Values{"base": {stale}, "action": {"save"}, "title": {"Saved second"}, "date": {"2026-12-10"}})
+	res, page = e.post(path, url.Values{"base": {stale}, "action": {"save"}, "title": {"Saved second"}})
 	wantStatus(t, "an out-of-date save", res, http.StatusConflict)
 	if again := baseOnPage.FindStringSubmatch(page)[1]; again != stale || !strings.Contains(page, "Saved second") {
 		t.Errorf("the conflict page carries version %s, want the out-of-date %s and the typed text, so a second save is refused too", again, stale)
@@ -216,8 +219,71 @@ func TestEditConflict(t *testing.T) {
 	}
 }
 
+// TestFooterLinks: the site details have rows for links to any site. A row
+// without text gets its text from the address, the rows in use come first
+// without gaps, and each empty row is folded behind a button.
+func TestFooterLinks(t *testing.T) {
+	e := newSignedInEditor(t, RoleEditor)
+	path := e.itemPath("Site name, introduction and links")
+	_, page := e.get(path)
+	mustContain(t, "the form", page, "Links at the bottom of each page", `name="links.0.url"`, `name="links.5.text"`)
+	mustNotContain(t, "the form", page, `name="links.6.url"`)
+	if n := strings.Count(page, "<details"); n != maxLinks || n != strings.Count(page, "</details>") {
+		t.Errorf("the form folds %d rows, want all %d (the site has no links yet), each one closed again", n, maxLinks)
+	}
+	if !before(page, "Add a link", `name="links.0.url"`) || !before(page, `name="links.0.text"`, "Add another link") {
+		t.Error("the first row should sit behind \"Add a link\", and the second behind \"Add another link\" inside it")
+	}
+
+	res, _ := e.submit(path, "save", url.Values{
+		"links.0.url": {"https://www.facebook.com/groups/example"},
+		"links.3.url": {"https://www.example.org/news"}, "links.3.text": {"Our newsletter"},
+		"links.4.url": {"https://city.example.gov/"},
+	})
+	wantStatus(t, "saving the links", res, http.StatusSeeOther)
+	// The suggested texts are in the form now, where they can be changed.
+	_, page = e.get(path)
+	mustContain(t, "the form after saving", page,
+		`name="links.0.text" type="text" value="Facebook"`,
+		`name="links.1.url" type="url" value="https://www.example.org/news"`,
+		`name="links.2.text" type="text" value="city.example.gov"`)
+	if n := strings.Count(page, "<details"); n != maxLinks-3 {
+		t.Errorf("the form after saving folds %d rows, want the %d after the three links", n, maxLinks-3)
+	}
+
+	// A refused form comes back with its rows moved up too, and the problem on
+	// the row's new number.
+	res, page = e.submit(path, "save", url.Values{"links.0.url": {""}, "links.0.text": {""}, "links.2.url": {"http://city.example.gov/"}})
+	wantStatus(t, "a link that isn't https, after emptying the first row", res, http.StatusUnprocessableEntity)
+	mustContain(t, "the refused form", htmlUnescape(page), "Link 2 address: must be a complete address",
+		`name="links.0.url" type="url" value="https://www.example.org/news"`)
+	res, _ = e.submit(path, "publish", nil)
+	wantStatus(t, "publishing the links", res, http.StatusSeeOther)
+	index := e.site("index.html")
+	mustContain(t, "index.html", index,
+		`<a href="https://www.facebook.com/groups/example">Facebook</a>`,
+		`<a href="https://www.example.org/news">Our newsletter</a>`,
+		`<a href="https://city.example.gov/">city.example.gov</a>`)
+	if strings.Count(index, `<li><a href="https://`) != 3 {
+		t.Error("the footer doesn't have exactly the three links")
+	}
+
+	// Emptying every row takes the list off the page.
+	res, _ = e.submit(path, "save", url.Values{"links.0.url": {""}, "links.0.text": {""}, "links.1.url": {""},
+		"links.1.text": {""}, "links.2.url": {""}, "links.2.text": {""}})
+	wantStatus(t, "removing the links", res, http.StatusSeeOther)
+	res, _ = e.submit(path, "publish", nil)
+	wantStatus(t, "publishing without links", res, http.StatusSeeOther)
+	mustNotContain(t, "index.html", e.site("index.html"), "footer-links")
+	_, page = e.get(path)
+	mustContain(t, "the form without links", page, "Add a link")
+	if n := strings.Count(page, "<details"); n != maxLinks {
+		t.Errorf("the form without links folds %d rows, want all %d", n, maxLinks)
+	}
+}
+
 // TestEventLifecycle: a new event is a draft until it's published, a clash with
-// another event keeps it off the site, and taking it down removes it again.
+// another event keeps it off the site, and unpublishing it removes it again.
 func TestEventLifecycle(t *testing.T) {
 	e := newSignedInEditor(t, RoleEditor)
 	_, page := e.get("/new/event")
@@ -264,12 +330,12 @@ func TestEventLifecycle(t *testing.T) {
 	res, _ = e.submit(path, "save", url.Values{"end": {"2027-01-07T18:00"}})
 	wantStatus(t, "an end before the start", res, http.StatusUnprocessableEntity)
 
-	res, _ = e.submit(path, "takedown", nil)
-	wantStatus(t, "taking it down", res, http.StatusSeeOther)
+	res, _ = e.submit(path, "unpublish", nil)
+	wantStatus(t, "unpublishing it", res, http.StatusSeeOther)
 	mustNotContain(t, "index.html", e.site("index.html"), "Potluck")
 	mustNotContain(t, "calendar.ics", e.site("calendar.ics"), "Potluck")
 	_, page = e.get(path)
-	mustContain(t, "the item after taking it down", page, "Draft")
+	mustContain(t, "the item after unpublishing it", page, "Draft")
 
 	res, _ = e.submit(path, "discard", nil)
 	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/?") {
@@ -278,9 +344,9 @@ func TestEventLifecycle(t *testing.T) {
 	res, _ = e.get(path)
 	wantStatus(t, "the discarded item", res, http.StatusNotFound)
 
-	// The site's general text can't be taken down.
-	res, _ = e.submit(e.itemPath("Site name, introduction and links"), "takedown", nil)
-	wantStatus(t, "taking the general text down", res, http.StatusNotFound)
+	// The site's details can't be unpublished.
+	res, _ = e.submit(e.itemPath("Site name, introduction and links"), "unpublish", nil)
+	wantStatus(t, "unpublishing the site details", res, http.StatusNotFound)
 	mustContain(t, "index.html", e.site("index.html"), "Maple Hill Neighborhood")
 }
 
@@ -291,7 +357,7 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 	path := e.itemPath("Coat drive")
 	_, page := e.get(path)
 	base := baseOnPage.FindStringSubmatch(page)[1]
-	form := url.Values{"base": {base}, "action": {"publish"}, "title": {"Changed"}, "date": {"2026-12-10"}}
+	form := url.Values{"base": {base}, "action": {"publish"}, "title": {"Changed"}}
 	pages := []string{"/", path, path + "/preview", path + "/history", "/new/event", "/new/news"}
 	posts := []string{path, path + "/history", "/new/news"}
 
@@ -299,7 +365,7 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 	was := rolePermissions[RoleEditor]
 	t.Cleanup(func() { rolePermissions[RoleEditor] = was })
 	rolePermissions[RoleEditor] = []Permission{PermEditContent}
-	for _, action := range []string{"publish", "takedown"} {
+	for _, action := range []string{"publish", "unpublish"} {
 		form.Set("action", action)
 		res, _ := e.post(path, form)
 		wantStatus(t, action+" without the permission to publish", res, http.StatusForbidden)
@@ -321,8 +387,8 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 	e.newBrowser() // signed out
 	for _, p := range pages {
 		res, _ := e.get(p)
-		if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
-			t.Errorf("GET %s signed out: status %d, want a redirect to /login", p, res.StatusCode)
+		if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/sign-in" {
+			t.Errorf("GET %s signed out: status %d, want a redirect to /sign-in", p, res.StatusCode)
 		}
 	}
 	for _, p := range posts {
@@ -330,50 +396,15 @@ func TestEditingNeedsSignInAndPermission(t *testing.T) {
 		wantStatus(t, "POST "+p+" signed out", res, http.StatusUnauthorized)
 	}
 	// A save from an ended session shows the typed text back, and nothing else.
-	form.Set("summary", "An hour of <b>writing</b>")
+	form.Set("text", "An hour of <b>writing</b>")
 	_, page = e.post(path, form)
 	mustContain(t, "the signed-out page", page, "An hour of &lt;b&gt;writing&lt;/b&gt;", "nothing was saved")
 	mustNotContain(t, "the signed-out page", page, "Coat drive")
-	if _, page := e.get("/login"); strings.Contains(page, "Coat drive") {
+	if _, page := e.get("/sign-in"); strings.Contains(page, "Coat drive") {
 		t.Error("the sign-in page shows content")
 	}
 	c, err := e.st.Content(context.Background())
 	if err != nil || c.News[0].Title != "Coat drive" {
 		t.Errorf("after only refused requests: news title %q, error %v; want it unchanged", c.News[0].Title, err)
 	}
-}
-
-// TestPublishWhenSiteCantBeWritten: if the pages can't be written after a
-// publish, the person is told the change is saved, and the list of content says
-// the site is out of date until a publish writes its pages.
-func TestPublishWhenSiteCantBeWritten(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("the administrator can write to a read-only folder")
-	}
-	e := newSignedInEditor(t, RoleEditor)
-	path := e.itemPath("Coat drive")
-	res, _ := e.submit(path, "save", url.Values{"title": {"Glove drive"}})
-	wantStatus(t, "saving the draft", res, http.StatusSeeOther)
-	if err := os.Chmod(e.outDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	res, page := e.submit(path, "publish", nil)
-	if err := os.Chmod(e.outDir, 0o700); err != nil { //nolint:gosec // the test's own folder
-		t.Fatal(err)
-	}
-	wantStatus(t, "a publish with a read-only output folder", res, http.StatusInternalServerError)
-	mustContain(t, "the page after it", page, "Your change is saved")
-
-	// The list of content says the site is out of date until a publish works.
-	_, page = e.get("/")
-	mustContain(t, "the list while the site is behind", page, "The site is out of date")
-	res, _ = e.submit(path, "save", url.Values{"title": {"Mitten drive"}})
-	wantStatus(t, "saving another draft", res, http.StatusSeeOther)
-	res, _ = e.submit(path, "publish", nil)
-	wantStatus(t, "publishing once the folder is writable", res, http.StatusSeeOther)
-	if !strings.Contains(e.site("index.html"), "Mitten drive") {
-		t.Error("the later publish didn't write the site's pages")
-	}
-	_, page = e.get("/")
-	mustNotContain(t, "the list once the site is up to date", page, "The site is out of date")
 }

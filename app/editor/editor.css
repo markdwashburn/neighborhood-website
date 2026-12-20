@@ -117,7 +117,14 @@ a.site-name:hover { text-decoration: underline 2px; }
 .roles td.no { color: var(--muted); font-weight: 400; }
 
 /* Forms */
-.editor form p { margin: 0 0 1.25rem; }
+.editor form p, .editor form .field { margin: 0 0 1.25rem; }
+
+/* A part of a form that stays folded until asked for. Once it's unfolded its
+   button goes away, so it can't be folded again: a folded part is still sent
+   with the form, and hiding something a person typed must never save it. */
+details.more { margin: 0 0 1.25rem; }
+details.more > summary { padding: 0.7rem 0; color: var(--brand); font-weight: 600; cursor: pointer; }
+details.more[open] > summary { display: none; }
 .editor label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
 .editor input, .editor textarea, .editor select {
   display: block;

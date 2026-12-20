@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ import (
 var renderNow = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 
 const fullJSON = `{
-	"schemaVersion": 2,
+	"schemaVersion": 3,
 	"siteName": "Maple Hill Neighborhood",
 	"organizationName": "Maple Hill Neighborhood Association",
 	"tagline": "Good neighbors, one block at a time",
@@ -32,10 +33,11 @@ const fullJSON = `{
 		{"title": "Last year's party", "start": "2025-12-19T14:00"}
 	],
 	"news": [
-		{"date": "2026-12-02", "title": "Older news"},
-		{"date": "2026-12-10", "title": "Newer news", "summary": "Details."}
+		{"published": "2026-12-02T15:00:00Z", "title": "Older news"},
+		{"published": "2026-12-10T15:00:00Z", "updated": "2026-12-12T15:00:00Z", "title": "Newer news", "text": "Details."},
+		{"published": "2026-12-10T15:00:00Z", "title": "Same-day news"}
 	],
-	"social": {"facebook": "https://www.facebook.com/", "instagram": "https://www.instagram.com/"}
+	"links": [{"url": "https://www.instagram.com/", "text": "Instagram"}, {"url": "https://example.org/list", "text": "Our newsletter"}]
 }`
 
 func TestRenderFull(t *testing.T) {
@@ -61,8 +63,11 @@ func TestRenderFull(t *testing.T) {
 		`<span>Jan</span> 7 <span class="year">2027</span></time>`,
 		"Thursday, 7–8:30 PM · Library",
 		`<a href="/calendar.ics">`,
-		"December 10, 2026",
+		`<time datetime="2026-12-10">December 10, 2026</time> · Updated <time datetime="2026-12-12">December 12, 2026</time>`,
+		`<time datetime="2026-12-02">December 2, 2026</time></p>`, // never published again: no "Updated"
+		`<ul class="footer-links" aria-label="Links">`,
 		`<a href="https://www.instagram.com/">Instagram</a>`,
+		`<a href="https://example.org/list">Our newsletter</a>`,
 		`<a href="https://example.org/photo">Photo: someone</a>`,
 		"Maple Hill Neighborhood Association",
 	)
@@ -83,7 +88,7 @@ func TestRenderFull(t *testing.T) {
 // TestRenderPhotoUppercase checks that a photo named the way phones name them, such as
 // IMG_1.PNG, is accepted, and that the site gets it with a lowercase extension.
 func TestRenderPhotoUppercase(t *testing.T) {
-	dir := renderSite(t, `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "IMG_1.PNG", "alt": "x"}}`,
+	dir := renderSite(t, `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "IMG_1.PNG", "alt": "x"}}`,
 		map[string][]byte{"images/IMG_1.PNG": pngBytes(t, 4, 3)})
 	if !exists(dir, "images/IMG_1.png") {
 		t.Error("output is missing images/IMG_1.png")
@@ -97,9 +102,9 @@ func TestRenderLimits(t *testing.T) {
 	var events, news []string
 	for i := 1; i <= 12; i++ {
 		events = append(events, fmt.Sprintf(`{"title": "Event %02d", "start": "2027-01-%02dT10:00"}`, i, i))
-		news = append(news, fmt.Sprintf(`{"title": "News %02d", "date": "2026-11-%02d"}`, i, i))
+		news = append(news, fmt.Sprintf(`{"title": "News %02d", "published": "2026-11-%02dT15:00:00Z"}`, i, i))
 	}
-	dir := renderSite(t, `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+	dir := renderSite(t, `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 		"events": [`+strings.Join(events, ",")+`], "news": [`+strings.Join(news, ",")+`]}`, nil)
 	index := readOut(t, dir, "index.html")
 	mustContain(t, "index.html", index, "Event 01", "Event 10", "News 12", "News 03")
@@ -111,11 +116,11 @@ func TestRenderLimits(t *testing.T) {
 
 // TestRenderMinimal checks that everything optional is left out cleanly.
 func TestRenderMinimal(t *testing.T) {
-	dir := renderSite(t, `{"schemaVersion": 2, "siteName": "Maple Hill"}`, nil)
+	dir := renderSite(t, `{"schemaVersion": 3, "siteName": "Maple Hill"}`, nil)
 	index := readOut(t, dir, "index.html")
 	mustContain(t, "index.html", index, "<h1>Maple Hill</h1>", `class="wrap hero no-photo"`)
 	mustNotContain(t, "index.html", index, "<img", "<figure", "Upcoming events", "Recent news",
-		"calendar.ics", `class="band"`, "Social media", "/#events", "/#news", "/#about",
+		"calendar.ics", `class="band"`, "footer-links", "/#events", "/#news", "/#about",
 		`class="credit"`, `name="description"`, `class="lead"`)
 	if exists(dir, "calendar.ics") {
 		t.Error("calendar.ics was written without events")
@@ -125,7 +130,7 @@ func TestRenderMinimal(t *testing.T) {
 // TestRenderOnlyPastEvents checks that the feed still exists for subscribers, but
 // the page shows no events section and no link to it.
 func TestRenderOnlyPastEvents(t *testing.T) {
-	dir := renderSite(t, `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+	dir := renderSite(t, `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 		"events": [{"title": "Old", "start": "2025-01-01T10:00"}]}`, nil)
 	mustNotContain(t, "index.html", readOut(t, dir, "index.html"), "Upcoming events", "/calendar.ics")
 	mustContain(t, "calendar.ics", readOut(t, dir, "calendar.ics"), "SUMMARY:Old")
@@ -134,7 +139,7 @@ func TestRenderOnlyPastEvents(t *testing.T) {
 // TestRenderEscapes checks that content can't add HTML: html/template escapes
 // plain fields, and the Markdown converter escapes the longer texts.
 func TestRenderEscapes(t *testing.T) {
-	dir := renderSite(t, `{"schemaVersion": 2, "siteName": "<script>alert(1)</script>",
+	dir := renderSite(t, `{"schemaVersion": 3, "siteName": "<script>alert(1)</script>",
 		"tagline": "\"><img src=x onerror=alert(1)>", "intro": "Tom & Jerry's"}`, nil)
 	index := readOut(t, dir, "index.html")
 	mustNotContain(t, "index.html", index, "<script>alert", "<img src=x")
@@ -151,14 +156,45 @@ func TestRenderClearsOutput(t *testing.T) {
 	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	render(t, `{"schemaVersion": 2, "siteName": "A"}`, nil, dir)
+	render(t, `{"schemaVersion": 3, "siteName": "A"}`, nil, dir)
 	if exists(dir, "old") {
 		t.Error("Render() left a file from an earlier build")
 	}
 }
 
+// TestCalendarsDiffer: two sites running this app, even with the same event,
+// publish calendars that can't be taken for one another. Each says which site it
+// belongs to, no ID is shared, and no ID gives the site's address away.
+func TestCalendarsDiffer(t *testing.T) {
+	uid := regexp.MustCompile(`UID:([^\r]+)`)
+	seen := map[string]string{}
+	for _, site := range []string{"oak", "maple"} {
+		dir := renderSite(t, fmt.Sprintf(`{"schemaVersion": 3, "siteName": "%s", "timeZone": "UTC",
+			"siteUrl": "https://%s.example.org", "events": [{"title": "Meeting", "start": "2027-01-07T19:00"}]}`, site, site), nil)
+		feed := readOut(t, dir, "calendar.ics")
+		mustContain(t, site+"'s calendar.ics", feed,
+			"PRODID:-//neighborhood-website//EN\r\n", // the app: the one thing that's the same
+			"NAME:"+site+"\r\n", "X-WR-CALNAME:"+site+"\r\n",
+			"URL:https://"+site+".example.org/\r\n",
+			"SOURCE;VALUE=URI:https://"+site+".example.org/calendar.ics\r\n")
+		ids := uid.FindAllStringSubmatch(feed, -1)
+		if len(ids) != 2 {
+			t.Fatalf("%s's calendar has %d IDs, want one for the calendar and one for the event", site, len(ids))
+		}
+		for _, m := range ids {
+			if other, ok := seen[m[1]]; ok {
+				t.Errorf("%s's calendar shares the ID %s with %s's", site, m[1], other)
+			}
+			seen[m[1]] = site
+			if !validCalendarID.MatchString(m[1]) || strings.Contains(m[1], "example") {
+				t.Errorf("%s's calendar has the ID %s, want only letters, digits and dashes, with nothing of the site's address", site, m[1])
+			}
+		}
+	}
+}
+
 func TestCalendar(t *testing.T) {
-	src := []byte(`{"schemaVersion": 2, "siteName": "Hill; Valley, \\ Co",
+	src := []byte(`{"schemaVersion": 3, "siteName": "Hill; Valley, \\ Co",
 		"timeZone": "America/New_York", "siteUrl": "https://example.org",
 		"events": [{"title": "Meeting: budget", "start": "2027-01-07T19:00", "end": "2027-01-07T20:30",
 			"location": "` + strings.Repeat("é", 60) + `"}]}`)
@@ -174,7 +210,7 @@ func TestCalendar(t *testing.T) {
 		"DTEND:20270108T013000Z\r\n",
 		"DTSTAMP:20261217T120000Z\r\n",
 		"SUMMARY:Meeting: budget\r\n", // a colon isn't escaped
-		"@example.org\r\n",
+		"URL:https://example.org/\r\n", "SOURCE;VALUE=URI:https://example.org/calendar.ics\r\n",
 	)
 	if !strings.HasSuffix(ics, "END:VCALENDAR\r\n") {
 		t.Error("calendar.ics doesn't end with END:VCALENDAR and CRLF")
@@ -195,8 +231,8 @@ func TestCalendar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := eventID(again.Events[0]), eventID(c.Events[0]); got != want || len(got) != 24 {
-		t.Errorf("eventID() on a second build = %q, want %q (24 characters)", got, want)
+	if got, want := again.Events[0].ID, c.Events[0].ID; got != want || len(got) != 32 {
+		t.Errorf("the event's ID on a second build = %q, want %q (32 characters)", got, want)
 	}
 }
 

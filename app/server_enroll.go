@@ -27,7 +27,7 @@ type codesView struct {
 	Replaced bool // these take the place of earlier codes (not a first enrollment)
 }
 
-// enrollee returns the person an enrollment link is for, with their
+// enrollee returns the person a sign-up link is for, with their
 // authenticator secret, which is made the first time the link is opened. If the
 // link doesn't work (any more), it answers the request and returns nil.
 func (s *Server) enrollee(w http.ResponseWriter, r *http.Request) (*User, string) {
@@ -56,7 +56,7 @@ func (s *Server) enrollee(w http.ResponseWriter, r *http.Request) (*User, string
 	return user, secret
 }
 
-// linkGone answers a request for an enrollment link that was used, replaced or
+// linkGone answers a request for a sign-up link that was used, replaced or
 // has expired.
 func (s *Server) linkGone(w http.ResponseWriter, r *http.Request) {
 	s.message(w, r, http.StatusNotFound, "This link doesn't work",
@@ -98,7 +98,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		problem = "That code isn't right. Enter the six-digit code your authenticator app is showing."
 	}
 	if problem != "" {
-		s.enrollPage(w, r, http.StatusBadRequest, user, secret, problem)
+		s.enrollPage(w, r, http.StatusUnprocessableEntity, user, secret, problem)
 		return
 	}
 

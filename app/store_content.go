@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	_ "modernc.org/sqlite" // the SQLite driver, registered under the name "sqlite"
 	"time"
 )
 
@@ -28,18 +27,18 @@ func replaceContent(ctx context.Context, tx *sql.Tx, c *Content, now time.Time) 
 	var siteID int64
 	err := tx.QueryRowContext(ctx, "SELECT id FROM items WHERE kind = ?", kindSite).Scan(&siteID)
 	if errors.Is(err, sql.ErrNoRows) {
-		siteID, err = insertItem(ctx, tx, kindSite)
+		siteID, err = insertItem(ctx, tx, kindSite, "")
 	}
 	if err != nil {
 		return err
 	}
-	if err := publish(ctx, tx, siteID, c.Site, now); err != nil {
+	if err := publish(ctx, tx, siteID, c.Site, now, "", ""); err != nil {
 		return err
 	}
 
-	// Take the current events and news off the site; their versions stay as history.
+	// Unpublish the current events and news; their versions stay as history.
 	_, err = tx.ExecContext(ctx,
-		"UPDATE items SET published_version = NULL WHERE kind IN (?, ?)", kindEvent, kindNews)
+		"UPDATE items SET "+unpublished+" WHERE kind IN (?, ?)", kindEvent, kindNews)
 	if err != nil {
 		return err
 	}
@@ -48,43 +47,68 @@ func replaceContent(ctx context.Context, tx *sql.Tx, c *Content, now time.Time) 
 	if _, err := tx.ExecContext(ctx, "UPDATE items SET draft_version = NULL"); err != nil {
 		return err
 	}
+	// What publishing keeps beside an item (its times, and an event's calendar ID
+	// and count) comes from the file, so an export that's imported again changes
+	// nothing for the site's visitors or their calendars.
 	for _, e := range c.Events {
-		if err := publishNew(ctx, tx, kindEvent, e, now); err != nil {
+		// An event that was here before under the same calendar ID keeps counting
+		// from where it was: calendar apps may ignore a count that goes back.
+		var countBefore int
+		err := tx.QueryRowContext(ctx,
+			"SELECT COALESCE(MAX(publish_count), 0) FROM items WHERE calendar_id = ?", e.ID).Scan(&countBefore)
+		if err != nil {
+			return err
+		}
+		id, err := insertItem(ctx, tx, kindEvent, e.ID)
+		if err != nil {
+			return err
+		}
+		if err := publish(ctx, tx, id, e.typed(), now, e.Published, e.Updated); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			"UPDATE items SET publish_count = ? WHERE id = ?", max(e.Sequence+1, countBefore), id)
+		if err != nil {
 			return err
 		}
 	}
 	for _, n := range c.News {
-		if err := publishNew(ctx, tx, kindNews, n, now); err != nil {
+		id, err := insertItem(ctx, tx, kindNews, "")
+		if err != nil {
+			return err
+		}
+		if err := publish(ctx, tx, id, n.typed(), now, n.Published, n.Updated); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func insertItem(ctx context.Context, tx *sql.Tx, kind string) (int64, error) {
-	res, err := tx.ExecContext(ctx, "INSERT INTO items (kind) VALUES (?)", kind)
+// insertItem adds an item of a kind. An event comes with its calendar ID; the
+// other kinds have none.
+func insertItem(ctx context.Context, tx *sql.Tx, kind, calendarID string) (int64, error) {
+	res, err := tx.ExecContext(ctx, "INSERT INTO items (kind, calendar_id) VALUES (?, NULLIF(?, ''))", kind, calendarID)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-// publishNew adds an item and publishes fields as its first version.
-func publishNew(ctx context.Context, tx *sql.Tx, kind string, fields any, now time.Time) error {
-	id, err := insertItem(ctx, tx, kind)
-	if err != nil {
-		return err
-	}
-	return publish(ctx, tx, id, fields, now)
-}
-
-// publish saves fields as a new version of an item and makes it the one on the site.
-func publish(ctx context.Context, tx *sql.Tx, itemID int64, fields any, now time.Time) error {
+// publish saves fields, from a content folder, as a new version of an item and
+// makes it the one on the site. published and updated are the item's times in
+// the file; without them, it's published now.
+func publish(ctx context.Context, tx *sql.Tx, itemID int64, fields any, now time.Time, published, updated string) error {
 	versionID, err := addVersion(ctx, tx, itemID, fields, 0, now)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE items SET published_version = ? WHERE id = ?", versionID, itemID)
+	if published == "" {
+		published, updated = stamp(now), ""
+	}
+	_, err = tx.ExecContext(ctx, `
+		UPDATE items SET published_version = ?, published_at = ?, updated_at = NULLIF(?, ''),
+		                 publish_count = publish_count + 1
+		WHERE id = ?`, versionID, published, updated, itemID)
 	return err
 }
 
@@ -96,7 +120,7 @@ func addVersion(ctx context.Context, tx *sql.Tx, itemID int64, fields any, autho
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx,
-		"INSERT INTO versions (item_id, data, created_at, author_id) VALUES (?, ?, ?, NULLIF(?, 0))",
+		"INSERT INTO versions (item_id, data, saved_at, saved_by) VALUES (?, ?, ?, NULLIF(?, 0))",
 		itemID, string(data), stamp(now), author)
 	if err != nil {
 		return 0, err
@@ -133,7 +157,8 @@ func (s *Store) Content(ctx context.Context) (*Content, error) {
 // progress, that's the site as it would be once the change is kept.
 func publishedContent(ctx context.Context, q queryer) (*Content, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT i.kind, v.data
+		SELECT i.kind, v.data, COALESCE(i.published_at, ''), COALESCE(i.updated_at, ''),
+		       COALESCE(i.calendar_id, ''), i.publish_count
 		FROM items i JOIN versions v ON v.id = i.published_version
 		ORDER BY i.id`)
 	if err != nil {
@@ -144,8 +169,9 @@ func publishedContent(ctx context.Context, q queryer) (*Content, error) {
 	c := Content{SchemaVersion: SchemaVersion}
 	hasSite := false
 	for rows.Next() {
-		var kind, data string
-		if err := rows.Scan(&kind, &data); err != nil {
+		var kind, data, publishedAt, updatedAt, calendarID string
+		var publishCount int
+		if err := rows.Scan(&kind, &data, &publishedAt, &updatedAt, &calendarID, &publishCount); err != nil {
 			return nil, fmt.Errorf("database: %w", err)
 		}
 		switch kind {
@@ -155,10 +181,12 @@ func publishedContent(ctx context.Context, q queryer) (*Content, error) {
 		case kindEvent:
 			var e Event
 			err = decodeItem(data, &e)
+			e.ID, e.Sequence, e.Published, e.Updated = calendarID, max(publishCount-1, 0), publishedAt, updatedAt
 			c.Events = append(c.Events, e)
 		case kindNews:
 			var n News
 			err = decodeItem(data, &n)
+			n.Published, n.Updated = publishedAt, updatedAt
 			c.News = append(c.News, n)
 		default:
 			err = errors.New("unknown kind")

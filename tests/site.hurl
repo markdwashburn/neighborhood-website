@@ -67,7 +67,7 @@ HTTP 403
 header "Content-Security-Policy" exists
 body contains "<h1>Request not allowed</h1>"
 
-# Project files that aren't part of the site are never served: the renderer writes
+# Project files that aren't part of the site are never served: the app writes
 # only the finished site, and .dockerignore keeps the rest out of the images.
 GET {{base}}/Dockerfile
 HTTP 404
@@ -155,6 +155,6 @@ body not contains "Index of"
 GET {{base}}/calendar.ics
 HTTP 200
 [Asserts]
-header "Content-Type" startsWith "text/calendar"
+header "Content-Type" == "text/calendar; charset=utf-8"
 header "Content-Security-Policy" exists
 body startsWith "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"

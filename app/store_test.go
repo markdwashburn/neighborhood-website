@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func TestStoreKeepsHistory(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	for _, src := range []string{oakJSON, `{"schemaVersion": 2, "siteName": "Maple Hill"}`} {
+	for _, src := range []string{oakJSON, `{"schemaVersion": 3, "siteName": "Maple Hill"}`} {
 		if err := st.ReplaceContent(ctx, mustParse(t, src), now); err != nil {
 			t.Fatalf("ReplaceContent() error = %v", err)
 		}
@@ -120,9 +121,9 @@ func TestStoreRules(t *testing.T) {
 	for name, stmt := range map[string]string{
 		"unknown kind":             "INSERT INTO items (kind) VALUES ('page')",
 		"second site item":         "INSERT INTO items (kind) VALUES ('site')",
-		"version without an item":  "INSERT INTO versions (item_id, data, created_at) VALUES (999, '{}', 'now')",
+		"version without an item":  "INSERT INTO versions (item_id, data, saved_at) VALUES (999, '{}', 'now')",
 		"publishing no version":    "UPDATE items SET published_version = 999",
-		"wrong type (STRICT)":      "INSERT INTO versions (item_id, data, created_at) VALUES (1, x'00', 'now')",
+		"wrong type (STRICT)":      "INSERT INTO versions (item_id, data, saved_at) VALUES (1, x'00', 'now')",
 		"deleting a used version":  "DELETE FROM versions",
 		"deleting an item in use ": "DELETE FROM items",
 	} {
@@ -302,80 +303,74 @@ func TestStoreBadFormatNumber(t *testing.T) {
 	}
 }
 
-// TestIntroMigration: a database from before editing kept the introduction as a
-// list of paragraphs; the upgrade turns it into one text.
-func TestIntroMigration(t *testing.T) {
+// TestImportKeepsCalendarCount: importing a content folder again never takes an
+// event's calendar count back, which calendar apps may ignore.
+func TestImportKeepsCalendarCount(t *testing.T) {
 	ctx := context.Background()
-	db, err := openDB(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if err := migrate(ctx, db, 2); err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO items (id, kind) VALUES (1, 'site'), (2, 'news');
-		INSERT INTO versions (id, item_id, data, created_at) VALUES
-			(1, 1, '{"siteName":"A","intro":["One \"quoted\".","Two."]}', '2026-12-18T12:00:00Z'),
-			(2, 1, '{"siteName":"B"}', '2026-12-18T12:00:00Z'),
-			(3, 2, '{"date":"2026-12-10","title":"T"}', '2026-12-18T12:00:00Z');
-		UPDATE items SET published_version = 1 WHERE id = 1;
-		UPDATE items SET published_version = 3 WHERE id = 2;`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(ctx, db, len(migrationNames())); err != nil {
-		t.Fatalf("migrate() error = %v", err)
-	}
-	c, err := publishedContent(ctx, db)
-	if err != nil {
-		t.Fatalf("content after the upgrade: error = %v", err)
-	}
-	if c.Intro != "One \"quoted\".\n\nTwo." {
-		t.Errorf("after the upgrade: intro %q, error %v; want the two paragraphs with an empty line between", c.Intro, err)
-	}
-	var untouched string
-	if err := db.QueryRowContext(ctx, `SELECT data FROM versions WHERE id = 2`).Scan(&untouched); err != nil || untouched != `{"siteName":"B"}` {
-		t.Errorf("a version without an introduction became %q (%v)", untouched, err)
+	st := openTestStore(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	event := `{"schemaVersion": 3, "siteName": "A", "siteUrl": "https://example.org", "timeZone": "America/New_York", "events": [{"title": "Potluck", "start": "2027-02-01T18:00"%s}]}`
+	for _, step := range []struct {
+		extra string
+		want  int
+	}{
+		{`, "sequence": 3`, 3},
+		{``, 3},                // a hand-written file has no count: the stored one stays
+		{`, "sequence": 5`, 5}, // a larger count in the file wins
+	} {
+		if err := st.ReplaceContent(ctx, mustParse(t, fmt.Sprintf(event, step.extra)), now); err != nil {
+			t.Fatalf("ReplaceContent() error = %v", err)
+		}
+		c, err := st.Content(ctx)
+		if err != nil || len(c.Events) != 1 {
+			t.Fatalf("Content() = %d event(s), error %v", len(c.Events), err)
+		}
+		if c.Events[0].Sequence != step.want {
+			t.Errorf("after importing with %q the count is %d, want %d", step.extra, c.Events[0].Sequence, step.want)
+		}
 	}
 }
 
-// TestAdminMigration: a database from before the People pages keeps its
-// people, their sessions and its count of failed sign-ins through the upgrade.
-// A session from before must confirm who's there before changing accounts.
-func TestAdminMigration(t *testing.T) {
+// TestPublishAfterFuturePublicationTime: a news item that a content folder gave
+// a publication time still to come can be changed and published; it's never
+// "updated" before it was published.
+func TestPublishAfterFuturePublicationTime(t *testing.T) {
 	ctx := context.Background()
-	db, err := openDB(":memory:")
+	st := openTestStore(t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	src := `{"schemaVersion": 3, "siteName": "A", "news": [{"title": "N", "published": "2026-12-25T15:00:00Z"}]}`
+	if err := st.ReplaceContent(ctx, mustParse(t, src), now); err != nil {
+		t.Fatalf("ReplaceContent() error = %v", err)
+	}
+	author, err := st.CreateUser(ctx, "sam@example.org", "Sam Example", RoleEditor, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
-	if err := migrate(ctx, db, 3); err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO users (id, email, name, role, created_at) VALUES (1, 'sam@example.org', 'Sam Example', 'admin', '2026-12-18T12:00:00Z');
-		INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (x'01', 1, '2026-12-18T12:00:00Z', '2026-12-18T12:00:00Z');
-		INSERT INTO login_attempts (email_hash, failures, last_failure_at) VALUES (x'02', 4, '2026-12-18T12:00:00Z');`)
+	items, err := st.Items(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(ctx, db, len(migrationNames())); err != nil {
-		t.Fatalf("migrate() error = %v", err)
+	for _, it := range items {
+		if it.Kind != kindNews {
+			continue
+		}
+		_, err := st.SaveDraft(ctx, it.ID, kindNews, News{Title: "N2"}.typed(), it.Current, author, now)
+		if err != nil {
+			t.Fatalf("SaveDraft() error = %v", err)
+		}
+		again, err := st.Item(ctx, it.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Publish(ctx, it.ID, again.Current, author, now, func(*Content) error { return nil }); err != nil {
+			t.Fatalf("Publish() error = %v", err)
+		}
 	}
-	st := &Store{db: db}
-	now := time.Date(2026, 12, 18, 12, 1, 0, 0, time.UTC)
-	if u, err := st.SessionUser(ctx, []byte{1}, now, time.Hour, time.Hour); err != nil || u.Email != "sam@example.org" {
-		t.Errorf("the session from before the upgrade: %+v, %v; want Sam's", u, err)
+	c, err := st.Content(ctx)
+	if err != nil || len(c.News) != 1 {
+		t.Fatalf("Content() = %d news item(s), error %v", len(c.News), err)
 	}
-	if ok, err := st.SessionConfirmed(ctx, []byte{1}, now, time.Hour); err != nil || ok {
-		t.Errorf("SessionConfirmed() for a session from before the upgrade = %v, %v; want false", ok, err)
-	}
-	if allowed, tries, err := st.CountLogin(ctx, []byte{2}, now, 24*time.Hour, func(int) time.Duration { return 0 }); err != nil || !allowed || tries != 1 {
-		t.Errorf("CountLogin() after the upgrade = %v, %d, %v; want true, 1: earlier counts start over", allowed, tries, err)
-	}
-	if err := st.ReplaceDevice(ctx, 1, nil, []byte{3}, now, time.Hour); err != nil {
-		t.Errorf("ReplaceDevice() after the upgrade: error = %v", err)
+	if n := c.News[0]; n.Title != "N2" || n.Updated != n.Published {
+		t.Errorf("the item is %q, published %s, updated %s; want N2 with updated no earlier than published", n.Title, n.Published, n.Updated)
 	}
 }

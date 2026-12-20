@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,11 @@ func newSite(t *testing.T) site {
 // standard input, and returns what it wrote to standard output.
 func (s site) run(content string, stdin []byte, args ...string) ([]byte, error) {
 	s.t.Helper()
-	args = append(args, "-data", s.data, "-out", s.out, "-content", content)
+	for flag, value := range map[string]string{"data": s.data, "out": s.out, "content": content} {
+		if slices.Contains(commandFlags[command(args)], flag) { // only the folders this command uses
+			args = append(args, "-"+flag, value)
+		}
+	}
 	var stdout bytes.Buffer
 	err := run(context.Background(), args, bytes.NewReader(stdin), &stdout, io.Discard)
 	return stdout.Bytes(), err
@@ -43,8 +48,8 @@ func (s site) mustRun(content string, stdin []byte, args ...string) []byte {
 }
 
 const (
-	oakJSON   = `{"schemaVersion": 2, "siteName": "Oak Street", "news": [{"date": "2026-01-05", "title": "Oak news"}]}`
-	mapleJSON = `{"schemaVersion": 2, "siteName": "Maple Hill", "siteUrl": "https://example.org", "timeZone": "America/New_York", "photo": {"file": "hill.png", "alt": "A hill"},
+	oakJSON   = `{"schemaVersion": 3, "siteName": "Oak Street", "news": [{"published": "2026-01-05T15:00:00Z", "title": "Oak news"}]}`
+	mapleJSON = `{"schemaVersion": 3, "siteName": "Maple Hill", "siteUrl": "https://example.org", "timeZone": "America/New_York", "photo": {"file": "hill.png", "alt": "A hill"},
 		"events": [{"title": "Cleanup", "start": "2030-05-01T10:00"}]}`
 )
 
@@ -52,7 +57,7 @@ const (
 // and fails on content with a problem.
 func TestRunCheck(t *testing.T) {
 	s := newSite(t)
-	good := writeContent(t, `{"schemaVersion": 2, "siteName": "A"}`, nil).Name()
+	good := writeContent(t, `{"schemaVersion": 3, "siteName": "A"}`, nil).Name()
 	s.mustRun(good, nil, "check")
 	for _, dir := range []string{s.data, s.out} {
 		entries, err := os.ReadDir(dir)
@@ -64,7 +69,7 @@ func TestRunCheck(t *testing.T) {
 		}
 	}
 
-	bad := writeContent(t, `{"schemaVersion": 2, "siteName": ""}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 3, "siteName": ""}`, nil).Name()
 	if _, err := s.run(bad, nil, "check"); err == nil || !strings.Contains(err.Error(), "siteName") {
 		t.Errorf("check on bad content: error = %v, want one about siteName", err)
 	}
@@ -103,7 +108,7 @@ func TestRunFirstStartFails(t *testing.T) {
 	if _, err := s.run(filepath.Join(t.TempDir(), "missing"), nil); err == nil || !strings.Contains(err.Error(), "no content folder") {
 		t.Errorf("first start without a content folder: error = %v, want one saying there's no content folder", err)
 	}
-	bad := writeContent(t, `{"schemaVersion": 2, "siteName": ""}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 3, "siteName": ""}`, nil).Name()
 	if _, err := s.run(bad, nil); err == nil || !strings.Contains(err.Error(), "siteName") {
 		t.Errorf("first start with bad content: error = %v, want one about siteName", err)
 	}
@@ -128,7 +133,7 @@ func TestRunImport(t *testing.T) {
 		t.Error("the imported photo isn't on the site")
 	}
 
-	bad := writeContent(t, `{"schemaVersion": 2, "siteName": "Bad", "tagline": " x"}`, nil).Name()
+	bad := writeContent(t, `{"schemaVersion": 3, "siteName": "Bad", "tagline": " x"}`, nil).Name()
 	if _, err := s.run(bad, nil, "import"); err == nil {
 		t.Error("import of bad content: error = nil")
 	}
@@ -181,13 +186,18 @@ func TestRunBackupRestore(t *testing.T) {
 	}
 }
 
-func TestRunUnknownCommand(t *testing.T) {
+// TestRunRefusesBadArguments: an unknown command, an extra argument, and a flag
+// the command doesn't take.
+func TestRunRefusesBadArguments(t *testing.T) {
 	s := newSite(t)
 	if _, err := s.run("", nil, "delete"); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("error = %v, want one about an unknown command", err)
 	}
 	if _, err := s.run("", nil, "check", "extra"); err == nil {
 		t.Error("an extra argument was accepted")
+	}
+	if _, err := s.run("", nil, "backup", "-email", "sam@example.org"); err == nil || !strings.Contains(err.Error(), "backup doesn't take -email") {
+		t.Errorf("a flag for another command: error = %v, want one saying backup doesn't take -email", err)
 	}
 }
 
@@ -203,7 +213,7 @@ func TestCreateAdmin(t *testing.T) {
 	}
 	link := strings.TrimSpace(out.String())
 	if !strings.HasPrefix(link, "https://edit.example.org/enroll/") || len(link) != len("https://edit.example.org/enroll/")+43 {
-		t.Fatalf("create-admin printed %q, want an enrollment link", link)
+		t.Fatalf("create-admin printed %q, want a sign-up link", link)
 	}
 	st, err := OpenStore(ctx, data)
 	if err != nil {
@@ -234,5 +244,24 @@ func TestCreateAdmin(t *testing.T) {
 		if err := run(ctx, bad, nil, &out, &log); err == nil {
 			t.Errorf("create-admin with %s: no error", name)
 		}
+	}
+}
+
+func TestIsTerminal(t *testing.T) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = null.Close() }()
+	if isTerminal(null) {
+		t.Error("isTerminal(/dev/null) = true, want false: it's a fine place to send a backup")
+	}
+	file, err := os.Create(filepath.Join(t.TempDir(), "f"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if isTerminal(file) {
+		t.Error("isTerminal(a file) = true, want false")
 	}
 }

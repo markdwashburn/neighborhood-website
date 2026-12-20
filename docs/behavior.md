@@ -11,7 +11,7 @@ For why the protections are what they are, see [Security](security.md).
 ## The public site
 
 **What it does:** One home page with the site's name and tagline, the introduction, a photo, upcoming
-events, news and social media links, plus a calendar feed at `/calendar.ics`.
+events, news and links to other sites, plus a calendar feed at `/calendar.ics`.
 
 **Rules:**
 
@@ -53,13 +53,17 @@ from an authenticator app, or a recovery code in place of that code.
 - A wrong email address, password or code: "That email address, password or code
   isn't right." The answer is the same whichever was wrong.
 - Repeated failures for one account: growing waits of up to 15 minutes, with "Too
-  many tries. Wait a few minutes, then try again." The wait applies to the right
+  many attempts. Wait a few minutes, then try again." The wait applies to the right
   password too. An account is never locked for good.
 - Failures are counted separately for each browser the person has signed in from
   before, and together for all other browsers. A stranger's failures make only those
   other browsers wait.
 - More than 10 requests a minute to the sign-in, confirm and sign-up pages from one address
-  (after a first 5): the web server answers 429 Too Many Requests.
+  (after a first 5): the web server answers 429 Too Many Requests, with a page that
+  says to wait a few minutes.
+- While the editor is restarting or can't be reached, the web server shows a page
+  that says so. Both pages are written with the site, so they don't need the editor.
+- Signing in from a browser that's already signed in ends the earlier session.
 - Failures stop counting after 24 hours. The first 3 failures carry no wait.
 - A used, expired or unknown sign-up link: "This link doesn't work".
 
@@ -138,11 +142,85 @@ password again.
   page shows that text so it can be copied, and saves nothing.
 - A form sent from another website.
 
+## News dates
+
+**What it does:** A news item's dates come from publishing it. Nobody types them.
+
+**Rules:**
+
+- When a news item goes on the site, the moment is recorded as its published
+  time. Publishing a change later doesn't alter it.
+- Every later publish, while the item is on the site, records the moment as its
+  updated time.
+- Unpublishing forgets both times. An item that's published again is new on the
+  site: it gets that day's date and no "Updated". Its earlier versions stay in
+  its history.
+- The site shows only the dates, in the site's time zone (UTC if it has none), as
+  "December 10, 2026 · Updated December 12, 2026". "Updated" shows even when both
+  are the same day, and is never earlier than the first date. An item imported
+  with a publication time still to come gets that time as its "Updated" time if
+  it's published again before then.
+- Saving a draft changes neither time.
+- News from a content folder keeps the times in its file, and `export` writes
+  them.
+- The site lists news by published time, newest first.
+
+## Calendar entries
+
+**What it does:** Each event in the calendar feed carries what a calendar app needs to keep its copy
+right when the event changes.
+
+**Rules:**
+
+- The feed names the site it belongs to: the calendar's name is the site's name,
+  and it carries the site's address and its own address. The only line that's
+  the same for every site running this app is the one that names the app.
+- An event keeps one calendar ID for as long as it exists. Changing its title or
+  time, or unpublishing it and publishing it again, doesn't change the ID, so a
+  calendar app updates the event and doesn't add a copy.
+- An ID is a random value that no other site's event has. It doesn't contain the
+  site's name or address, so it stays the same if the site moves to a new
+  address.
+- Each entry says when the event last changed on the site, and has a sequence
+  number that starts at 0 and goes up by one with every later publish. Unlike a
+  news item's dates, the number doesn't start over when the event is unpublished.
+- An unpublished event is left out of the feed.
+- `export` writes each event's ID, sequence number and times, and `import` keeps
+  them. An event in a content folder without an ID gets one made from the
+  site's address and the event's title and start, so importing the same folder
+  again gives the same ID. An event that's imported again under the same ID never
+  gets a lower sequence number than it had.
+
+## Links to other sites
+
+**What it does:** The bottom of each page can have links to any other site: social media, a
+newsletter, the city's pages.
+
+**Rules:**
+
+- The site details form shows a row for each link, with an address and a text.
+  "Add a link" or "Add another link" under the last row unfolds one more empty
+  row, up to 6 links. This works without JavaScript. An unfolded row can't be
+  folded again, so nothing typed is ever saved from a row that's out of sight; to
+  drop a link, empty its address and text.
+- Sending the form moves the links up over any empty rows, so they're numbered
+  from 1 without gaps; the rest keep their order. This also happens when the form
+  comes back with a problem to fix.
+- A row with an address and no text gets its text when it's saved: the site's name
+  for well-known sites (Facebook, Instagram and others), or else the address's
+  host, such as `example.org`. The text can then be changed like any other field.
+- With no links, the page has no list.
+
+**Refused:**
+
+A row with a text and no address ("required"), and an address that isn't complete
+or doesn't start with `https://`.
+
 ## Items, drafts and versions
 
-**What it does:** The site's content is a set of items: one for the general text (name, organization
-name, tagline, description, introduction, social media links), one for each event
-(title, start, end, location) and one for each news item (title, date, text). Each
+**What it does:** The site's content is a set of items: one for the site details (name, organization
+name, tagline, description, introduction, links to other sites), one for each event
+(title, start, end, location) and one for each news item (title, text). Each
 item can have a published version, which the site shows, and a draft, which only the
 editor shows.
 
@@ -153,12 +231,12 @@ editor shows.
 - Every save that stores fields adds a version. A version is never changed or
   removed.
 - The preview page shows the item's saved fields for reading, with formatted text
-  as the site formats it and, for an event, its date and time line. It has no
-  fields to change.
+  as the site formats it and, for an event, its date and time line. For a news
+  item it shows the dates the site shows, or would show if the draft were
+  published today. It has no fields to change.
 - **Discard draft** drops the draft. An item that isn't on the site (never
   published, or unpublished) is then gone from the editor; its versions stay in the
   database.
-- A new news item starts with today's date in the site's time zone.
 - A new item's form sent twice (after the browser's Back button, say) saves to the
   item it made the first time; it doesn't add a second one.
 - The photo, the site's address and the time zone aren't in any form, and are kept
@@ -194,7 +272,7 @@ a draft.
   the change is saved, and Site content shows "The site is out of date" to people
   who can publish, until the pages are written: by the next publish that works, or
   when the site is restarted.
-- The general text can't be unpublished.
+- The site details can't be unpublished.
 - Importing a content folder replaces everything on the site and drops every draft.
   The versions stay. The pages change when they're next built.
 
@@ -281,6 +359,7 @@ for the editor.
 | A form sent to the editor | 128 KB |
 
 - Links in plain fields must be complete addresses starting with `https://`.
+- The site details have up to 6 links to other sites.
 - An event's end must be after its start.
 - Two events can't have the same title and start.
 

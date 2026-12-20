@@ -1,4 +1,4 @@
-// Checks every HTML page of the rendered site (mounted at /site) for accessibility
+// Checks every HTML page of the built site (mounted at /site) for accessibility
 // problems with axe-core (WCAG 2.0, 2.1 and 2.2, levels A and AA), in light and dark
 // mode. With EDITOR_URL set, it also checks the editor's pages that need no sign-in.
 // Exits 1 if any page has a problem.
@@ -14,9 +14,12 @@ url.hostname = (await lookup(url.hostname)).address;
 const base = url.origin;
 const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-// /site/index.html is served as /, /site/about.html as /about.html.
-const pages = readdirSync("/site", { recursive: true })
-  .filter((file) => file.endsWith(".html"))
+// /site/index.html is served as /, /site/about.html as /about.html. The pages in
+// editor-error/ belong to the editor: only its address serves them.
+const files = readdirSync("/site", { recursive: true }).filter((file) => file.endsWith(".html"));
+const isEditorPage = (file) => file.startsWith("editor-error/");
+const pages = files
+  .filter((file) => !isEditorPage(file))
   .map((file) => "/" + file.replace(/(^|\/)index\.html$/, "$1"))
   .map((path) => ({ name: path, url: base + path }));
 
@@ -26,8 +29,9 @@ const pages = readdirSync("/site", { recursive: true })
 const editor = process.env.EDITOR_URL;
 if (editor) {
   pages.push(
-    { name: "editor /login", url: editor + "/login", status: 200 },
+    { name: "editor /sign-in", url: editor + "/sign-in", status: 200 },
     { name: "editor message page", url: editor + "/enroll/not-a-real-link", status: 404 },
+    ...files.filter(isEditorPage).map((file) => ({ name: "editor /" + file, url: `${editor}/${file}`, status: 200 })),
   );
 }
 

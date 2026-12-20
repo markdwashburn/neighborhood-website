@@ -4,9 +4,10 @@ package main
 // https://www.rfc-editor.org/rfc/rfc5545
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
-	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,23 +19,36 @@ const utcLayout = "20060102T150405Z"
 
 // calendar returns the feed for all events, past and upcoming, so subscribers keep
 // their history. Every line ends in CRLF and is folded at 75 octets (section 3.1).
+//
+// PRODID names this app and is the same for every site that runs it. What tells
+// one site's calendar from another's is below it, from RFC 7986
+// (https://www.rfc-editor.org/rfc/rfc7986): the calendar's own ID, its name, the
+// site it belongs to (URL) and where the feed itself is (SOURCE).
 func calendar(c *Content, now time.Time) []byte {
-	host := ""
-	if u, err := url.Parse(c.SiteURL); err == nil {
-		host = u.Hostname()
-	}
-
+	site := strings.TrimRight(c.SiteURL, "/")
 	var b strings.Builder
 	line := func(s string) { b.WriteString(fold(s)) }
 	line("BEGIN:VCALENDAR")
 	line("VERSION:2.0")
 	line("PRODID:-//neighborhood-website//EN")
-	line("X-WR-CALNAME:" + escapeText(c.SiteName))
-	stamp := now.UTC().Format(utcLayout)
+	line("UID:" + hashID("calendar", c.SiteURL))
+	line("NAME:" + escapeText(c.SiteName))
+	line("X-WR-CALNAME:" + escapeText(c.SiteName)) // the same, for apps from before NAME existed
+	line("URL:" + site + "/")
+	line("SOURCE;VALUE=URI:" + site + "/calendar.ics")
 	for _, e := range c.Events {
+		// With no METHOD in the calendar, DTSTAMP means the same as LAST-MODIFIED
+		// (section 3.8.7.2): when the event last changed, not when this file was made.
+		changed := e.Changed
+		if changed.IsZero() {
+			changed = now
+		}
+		stamp := changed.UTC().Format(utcLayout)
 		line("BEGIN:VEVENT")
-		line("UID:" + eventID(e) + "@" + host)
+		line("UID:" + e.ID)
 		line("DTSTAMP:" + stamp)
+		line("LAST-MODIFIED:" + stamp)
+		line("SEQUENCE:" + strconv.Itoa(e.Sequence))
 		line("DTSTART:" + e.StartTime.UTC().Format(utcLayout))
 		if !e.EndTime.IsZero() {
 			line("DTEND:" + e.EndTime.UTC().Format(utcLayout))
@@ -49,12 +63,34 @@ func calendar(c *Content, now time.Time) []byte {
 	return []byte(b.String())
 }
 
-// eventID gives an event an ID that stays the same from one build to the next
-// while its start time and title don't change, so calendar apps update the event
-// instead of adding a copy.
-func eventID(e Event) string {
-	sum := sha256.Sum256([]byte(e.StartTime.UTC().Format(utcLayout) + "\x00" + e.Title))
-	return fmt.Sprintf("%x", sum[:12])
+// An event's calendar ID is what calendar apps know it by. It has to stay the
+// same for as long as the event exists, so that an app updates the event instead
+// of adding a copy, and no other site's event may have it. It must not name the
+// site: RFC 7986 section 5.3 rules out host and domain names in IDs.
+//
+// An event made in the editor gets a random ID (newEventID). madeEventID is for
+// an event written in a content folder without one: the same site, title and
+// start always give the same ID, so importing the folder again doesn't make
+// every subscriber's calendar start over.
+func madeEventID(siteURL string, e Event) string {
+	return hashID("event", siteURL, e.StartTime.UTC().Format(utcLayout), e.Title)
+}
+
+// hashID makes an ID from some texts: the same texts always give the same ID,
+// and the ID doesn't show them.
+func hashID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return fmt.Sprintf("%x", sum[:16])
+}
+
+// newEventID returns a random ID for a new event: a version 4 UUID (RFC 4122
+// section 4.4), as RFC 7986 recommends.
+func newEventID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])  // never fails
+	b[6] = b[6]&0x0f | 0x40 // version 4
+	b[8] = b[8]&0x3f | 0x80 // the RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // escapeText escapes a TEXT value (section 3.3.11): backslash, semicolon and comma

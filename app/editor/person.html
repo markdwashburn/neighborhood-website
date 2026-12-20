@@ -11,10 +11,10 @@
     {{- if .You}}
     <p>This is your own account. You can't change it here; another admin can. To change your password or recovery codes, go to <a href="/account">Your account</a>.</p>
     {{- else}}
-    {{- if not .Disabled}}
+    {{- if not .Deactivated}}
     {{- if .Enrolled}}
-    <section class="panel">
-    <h2>Reset their sign-in</h2>
+    <section class="panel" aria-labelledby="reset-their-sign-in-heading">
+    <h2 id="reset-their-sign-in-heading">Reset their sign-in</h2>
     <p>For someone who lost their password, or their phone and recovery codes. This removes their password, authenticator and recovery codes, signs them out everywhere, and gives you a new sign-up link to send them.</p>
     <form method="post" action="/people/{{.ID}}">
       <input type="hidden" name="action" value="reset">
@@ -22,8 +22,8 @@
     </form>
     </section>
     {{- else}}
-    <section class="panel">
-    <h2>New sign-up link</h2>
+    <section class="panel" aria-labelledby="new-sign-up-link-heading">
+    <h2 id="new-sign-up-link-heading">New sign-up link</h2>
     <p>For someone who lost their sign-up link, or whose link expired. The earlier link stops working.</p>
     <form method="post" action="/people/{{.ID}}">
       <input type="hidden" name="action" value="link">
@@ -33,32 +33,32 @@
     {{- end}}
     {{- end}}
 
-    <section class="panel">
-    <h2>Change their role</h2>
+    <section class="panel" aria-labelledby="change-their-role-heading">
+    <h2 id="change-their-role-heading">Change their role</h2>
     <form method="post" action="/people/{{.ID}}">
       <input type="hidden" name="action" value="role">
-      <p>
+      <div class="field">
         {{template "role" .Role}}
-      </p>
+      </div>
       <p><button type="submit" class="quiet">Change role</button></p>
     </form>
     </section>
 
-    {{- if .Disabled}}
-    <section class="panel">
-    <h2>Reactivate the account</h2>
+    {{- if .Deactivated}}
+    <section class="panel" aria-labelledby="reactivate-the-account-heading">
+    <h2 id="reactivate-the-account-heading">Reactivate the account</h2>
     <p>{{if .Enrolled}}They can sign in again with the password and authenticator they had.{{else}}They never set up their sign-in, so create a new sign-up link for them afterward.{{end}}</p>
     <form method="post" action="/people/{{.ID}}">
-      <input type="hidden" name="action" value="on">
+      <input type="hidden" name="action" value="reactivate">
       <p><button type="submit" class="quiet">Reactivate account</button></p>
     </form>
     </section>
     {{- else}}
-    <section class="panel">
-    <h2>Deactivate the account</h2>
+    <section class="panel" aria-labelledby="deactivate-the-account-heading">
+    <h2 id="deactivate-the-account-heading">Deactivate the account</h2>
     <p>Signs them out everywhere and stops them from signing in. Their work stays, with their name in the history. You can reactivate the account later.</p>
     <form method="post" action="/people/{{.ID}}">
-      <input type="hidden" name="action" value="off">
+      <input type="hidden" name="action" value="deactivate">
       <p><button type="submit" class="danger">Deactivate account</button></p>
     </form>
     </section>

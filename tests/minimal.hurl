@@ -15,7 +15,7 @@ body not contains "Upcoming events"
 body not contains "Recent news"
 body not contains "<img"
 body not contains "calendar.ics"
-body not contains "Social media"
+body not contains "footer-links"
 
 # Files for content that doesn't exist aren't written.
 GET {{minimal}}/calendar.ics

@@ -36,7 +36,7 @@ admin to reset your sign-in.
 The top of every page has the same links:
 
 - The site's icon and name, and **Site content**, go to the list of everything you
-  can edit: the general text, events and news. Each item shows whether it's published.
+  can edit: the site details, events and news. Each item shows whether it's published.
 - **People** (admins only) lists everyone who can sign in.
 - **Your account** shows who you're signed in as and how you sign in.
 - **Sign out**, next to your name, ends your session on this device.
@@ -75,10 +75,10 @@ On the People page, select the person. You can't change your own account there.
 - **Deactivate account**: signs them out and stops them signing in. What they wrote
   stays. **Reactivate account** undoes it.
 
-## Change the general text, an event or a news item
+## Change the site details, an event or a news item
 
 1. In the editor's list, select the item. "Site name, introduction and links" is
-   the site's general text.
+   the site's details.
 1. Change the fields. The introduction and news text can use light formatting,
    described under the field.
 1. Select **Save and preview**. Your change is saved as a draft, and nothing on the
@@ -98,6 +98,20 @@ fields.
 1. In the editor's list, select **Add an event** or **Add a news item**.
 1. Fill in the fields, then select **Save and preview**.
 1. Check the preview, then select **Publish**.
+
+A news item has no date field. It gets the date of the day you publish it, and if
+you publish a change later, the site adds "Updated" with that day's date. If you
+unpublish it and publish it again, it's dated as new.
+
+## Change the links at the bottom of each page
+
+1. In the editor's list, select "Site name, introduction and links".
+1. Under "Links at the bottom of each page", fill in a row for each link (select **Add a link** or **Add another link** for one more, up to 6): the
+   address, starting with `https://`, and the text the link shows. Leave the text
+   empty to get the site's name, such as Facebook or `example.org`. You can change
+   it afterward.
+1. To remove a link, empty both fields of its row.
+1. Select **Save and preview**, then **Publish**.
 
 ## Unpublish an event or a news item
 

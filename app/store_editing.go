@@ -1,7 +1,7 @@
 package main
 
 // The editing part of the database (tested through the editor's pages, in
-// server_editing_test.go): drafts, publishing, taking items down and
+// server_editing_test.go): drafts, publishing, unpublishing items and
 // each item's history. An item has up to two versions that matter: the one on
 // the site (published) and the one being worked on (the draft). Every save adds
 // a version; none is ever changed or removed, so anything can be brought back.
@@ -26,8 +26,11 @@ type Item struct {
 	Draft     int64  // the version being worked on; 0 when there are no unpublished changes
 	Current   int64  // the version an edit starts from: the draft, or else the published one
 	Data      string // the current version's fields, as JSON
-	SavedAt   time.Time
-	SavedBy   string // the name of whoever saved the current version; empty for imported content
+	// When it went on the site and when it was last published again since then,
+	// in UTC, such as 2026-12-10T15:04:05Z; empty while that doesn't apply.
+	PublishedAt, UpdatedAt string
+	SavedAt                time.Time
+	SavedBy                string // the name of whoever saved the current version; empty for imported content
 }
 
 // Version is one saved state of an item.
@@ -40,15 +43,16 @@ type Version struct {
 
 const itemQuery = `
 	SELECT i.id, i.kind, COALESCE(i.published_version, 0), COALESCE(i.draft_version, 0),
-	       v.id, v.data, v.created_at, COALESCE(u.name, '')
+	       v.id, v.data, v.saved_at, COALESCE(u.name, ''),
+	       COALESCE(i.published_at, ''), COALESCE(i.updated_at, '')
 	FROM items i
 	JOIN versions v ON v.id = COALESCE(i.draft_version, i.published_version)
-	LEFT JOIN users u ON u.id = v.author_id`
+	LEFT JOIN users u ON u.id = v.saved_by`
 
 func scanItem(r row) (Item, error) {
 	var it Item
 	var at string
-	err := r.Scan(&it.ID, &it.Kind, &it.Published, &it.Draft, &it.Current, &it.Data, &at, &it.SavedBy)
+	err := r.Scan(&it.ID, &it.Kind, &it.Published, &it.Draft, &it.Current, &it.Data, &at, &it.SavedBy, &it.PublishedAt, &it.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return it, errNotFound
 	}
@@ -104,7 +108,11 @@ func (s *Store) SaveDraft(ctx context.Context, itemID int64, kind string, fields
 			if kind != kindEvent && kind != kindNews {
 				return fmt.Errorf("can't add an item of kind %q", kind)
 			}
-			if itemID, err = insertItem(ctx, tx, kind); err != nil {
+			calendarID := ""
+			if kind == kindEvent {
+				calendarID = newEventID()
+			}
+			if itemID, err = insertItem(ctx, tx, kind, calendarID); err != nil {
 				return err
 			}
 			action = "added a draft"
@@ -126,26 +134,39 @@ func (s *Store) SaveDraft(ctx context.Context, itemID int64, kind string, fields
 // Publish puts the item's draft on the site. Before the change is kept, check is
 // given the whole site's content as it would then be; if check (or the content's
 // own checks) finds a problem, nothing changes and Publish returns that problem.
+// now becomes when the item was published, if it isn't on the site, and when it
+// was updated if it is. An item is never updated before it was published: one
+// that a content folder gave a publication time still to come gets that time.
+// (The times are text in one fixed form, so the later one is the larger.)
 func (s *Store) Publish(ctx context.Context, itemID, base, author int64, now time.Time, check func(*Content) error) error {
+	// Every value on the right is the one from before the change.
 	return s.changePublished(ctx, itemID, base, author, now, check, "published",
-		`UPDATE items SET published_version = draft_version, draft_version = NULL WHERE id = ? AND draft_version IS NOT NULL`)
+		`UPDATE items SET published_version = draft_version, draft_version = NULL,
+		   updated_at = CASE WHEN published_at IS NULL THEN NULL ELSE MAX(?1, published_at) END,
+		   published_at = COALESCE(published_at, ?1),
+		   publish_count = publish_count + 1
+		 WHERE id = ?2 AND draft_version IS NOT NULL`, stamp(now), itemID)
 }
 
-// TakeDown takes the item off the site. What was on the site stays as the item's
+// unpublished is the change to an item that unpublishes it. Its times are
+// forgotten, so if it comes back it's new on the site, with no "Updated".
+const unpublished = `published_version = NULL, published_at = NULL, updated_at = NULL`
+
+// Unpublish stops the site from showing the item. What was on the site stays as the item's
 // draft (unless it already has one), so it can be published again.
-func (s *Store) TakeDown(ctx context.Context, itemID, base, author int64, now time.Time, check func(*Content) error) error {
-	return s.changePublished(ctx, itemID, base, author, now, check, "took down",
-		`UPDATE items SET draft_version = COALESCE(draft_version, published_version), published_version = NULL
-		 WHERE id = ? AND published_version IS NOT NULL AND kind <> '`+kindSite+`'`)
+func (s *Store) Unpublish(ctx context.Context, itemID, base, author int64, now time.Time, check func(*Content) error) error {
+	return s.changePublished(ctx, itemID, base, author, now, check, "unpublished",
+		`UPDATE items SET draft_version = COALESCE(draft_version, published_version), `+unpublished+`
+		 WHERE id = ? AND published_version IS NOT NULL AND kind <> '`+kindSite+`'`, itemID)
 }
 
-func (s *Store) changePublished(ctx context.Context, itemID, base, author int64, now time.Time, check func(*Content) error, action, change string) error {
+func (s *Store) changePublished(ctx context.Context, itemID, base, author int64, now time.Time, check func(*Content) error, action, change string, args ...any) error {
 	var problem error // a problem with the content, reported as it is
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := checkBase(ctx, tx, itemID, base); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, change, itemID)
+		res, err := tx.ExecContext(ctx, change, args...)
 		if err != nil {
 			return err
 		}
@@ -203,7 +224,7 @@ func (s *Store) Versions(ctx context.Context, itemID int64) ([]Version, error) {
 		return v, nil
 	}
 	return queryAll(ctx, s.db, scan, `
-		SELECT v.id, v.data, v.created_at, COALESCE(u.name, '')
-		FROM versions v LEFT JOIN users u ON u.id = v.author_id
+		SELECT v.id, v.data, v.saved_at, COALESCE(u.name, '')
+		FROM versions v LEFT JOIN users u ON u.id = v.saved_by
 		WHERE v.item_id = ? ORDER BY v.id DESC`, itemID)
 }

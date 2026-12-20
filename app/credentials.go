@@ -3,8 +3,8 @@ package main
 // Passwords, tokens and recovery codes: how they're made, checked and stored.
 // Nothing here keeps a secret as it is. Passwords are stored as Argon2id hashes
 // (slow on purpose, so a stolen database can't be guessed through quickly);
-// tokens and recovery codes are long and random, so a plain SHA-256 hash is
-// enough for them.
+// tokens (256 random bits) and recovery codes (80) are random, so a plain
+// SHA-256 hash is enough for them: there's no likely value to guess first.
 
 import (
 	"crypto/rand"
@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -83,7 +84,12 @@ func hashPassword(password string) string {
 
 // dummyHash is checked when nobody has the email address that was typed, so that
 // the answer takes as long as it does for a real account.
-var dummyHash = hashPassword("no account has this password")
+//
+// Made when it's first asked for (serve asks as it starts), not when the
+// program starts: a hash takes
+// 46 MiB of memory, which the short commands (such as the health check that
+// Docker runs every few seconds) have no use for.
+var dummyHash = sync.OnceValue(func() string { return hashPassword("no account has this password") })
 
 // verifyPassword reports whether the password matches the stored hash. An empty
 // or damaged hash matches nothing.
@@ -146,8 +152,8 @@ func tryKey(kind, what string) []byte {
 // recoveryCodeCount is how many recovery codes a person gets when they enroll.
 const recoveryCodeCount = 10
 
-// newRecoveryCodes returns fresh recovery codes, such as "k7wq2-m4xp9" (50
-// random bits each), to show the person once.
+// newRecoveryCodes returns fresh recovery codes, such as "k7wq-2m4x-p9ab-c3de"
+// (80 random bits each), to show the person once.
 func newRecoveryCodes() []string {
 	enc := base32.StdEncoding.WithPadding(base32.NoPadding)
 	codes := make([]string, recoveryCodeCount)
@@ -155,7 +161,7 @@ func newRecoveryCodes() []string {
 		b := make([]byte, 10)
 		_, _ = rand.Read(b) // never fails
 		s := strings.ToLower(enc.EncodeToString(b))
-		codes[i] = s[:5] + "-" + s[5:10]
+		codes[i] = s[:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:]
 	}
 	return codes
 }
@@ -171,7 +177,7 @@ func recoveryHashes(codes []string) [][]byte {
 
 // normalizeCode tidies a typed authenticator or recovery code: no spaces or
 // hyphens, lower case. Recovery codes are stored (as hashes) in this form, so
-// "K7WQ2 M4XP9" matches the code shown as "k7wq2-m4xp9".
+// "K7WQ 2M4X P9AB C3DE" matches the code shown as "k7wq-2m4x-p9ab-c3de".
 func normalizeCode(code string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.Join(strings.Fields(code), ""), "-", ""))
 }
@@ -188,17 +194,17 @@ func normalizeEmail(email string) string {
 // waiting, in browsers they haven't signed in from before, by failing on purpose
 // again and again; the wait is capped to limit that.
 const (
-	freeFailures = 3
-	maxLoginWait = 15 * time.Minute
+	freeFailures  = 3
+	maxSignInWait = 15 * time.Minute
 )
 
-// loginWait returns how long to refuse sign-ins after that many failures in a row.
-func loginWait(failures int) time.Duration {
+// signInWait returns how long to refuse sign-ins after that many failures in a row.
+func signInWait(failures int) time.Duration {
 	if failures <= freeFailures {
 		return 0
 	}
 	if failures-freeFailures > 10 {
-		return maxLoginWait
+		return maxSignInWait
 	}
-	return min(time.Second<<(failures-freeFailures), maxLoginWait)
+	return min(time.Second<<(failures-freeFailures), maxSignInWait)
 }

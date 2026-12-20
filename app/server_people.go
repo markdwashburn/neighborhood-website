@@ -13,8 +13,8 @@ import (
 	"strings"
 )
 
-// listedPerson is one line of the list of people.
-type listedPerson struct {
+// personRow is one line of the list of people.
+type personRow struct {
 	*User
 	Status string
 	Tone   string // how the status looks: "ok", "wait" or "off"
@@ -24,13 +24,13 @@ type listedPerson struct {
 // peopleView is the list of people, by role.
 type peopleView struct {
 	view
-	Admins, Editors []listedPerson
+	Admins, Editors []personRow
 }
 
 // personView is one person's page.
 type personView struct {
 	view
-	Person listedPerson
+	Person personRow
 }
 
 // inviteView is the invite form, with what was typed.
@@ -44,9 +44,9 @@ type inviteView struct {
 // that status looks: "ok", "wait" or "off".
 func accountStatus(u *User) (status, tone string) {
 	switch {
-	case u.Disabled && !u.Enrolled():
+	case u.Deactivated && !u.Enrolled():
 		return "Deactivated, never set up", "off"
-	case u.Disabled:
+	case u.Deactivated:
 		return "Deactivated", "off"
 	case !u.Enrolled():
 		return "Invited, not set up yet", "wait"
@@ -54,10 +54,10 @@ func accountStatus(u *User) (status, tone string) {
 	return "Active", "ok"
 }
 
-// listPerson returns the person as the People pages show them to that admin.
-func listPerson(u, admin *User) listedPerson {
+// newPersonRow returns the person as the People pages show them to that admin.
+func newPersonRow(u, admin *User) personRow {
 	status, tone := accountStatus(u)
-	return listedPerson{u, status, tone, u.ID == admin.ID}
+	return personRow{u, status, tone, u.ID == admin.ID}
 }
 
 func (s *Server) people(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +72,7 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 	}
 	v := &peopleView{view: view{Title: "People", User: admin}}
 	for _, u := range users {
-		if p := listPerson(u, admin); u.Role == RoleAdmin {
+		if p := newPersonRow(u, admin); u.Role == RoleAdmin {
 			v.Admins = append(v.Admins, p)
 		} else {
 			v.Editors = append(v.Editors, p)
@@ -113,13 +113,13 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		v.Problem = "Not invited: " + err.Error() + "."
-		s.render(w, r, http.StatusBadRequest, "invite", v)
+		s.render(w, r, http.StatusUnprocessableEntity, "invite", v)
 		return
 	}
 	s.newLink(w, r, admin, "Invited", &User{Email: v.Email, Name: v.Name, Role: v.Role}, false)
 }
 
-// newLink makes a one-time enrollment link for the person and shows it, once,
+// newLink makes a one-time sign-up link for the person and shows it, once,
 // for the admin to pass on. With reset, it first removes what the person signs
 // in with.
 func (s *Server) newLink(w http.ResponseWriter, r *http.Request, admin *User, title string, user *User, reset bool) {
@@ -127,7 +127,7 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, admin *User, ti
 	var no refused
 	switch {
 	case errors.Is(err, errNotAllowed): // another admin changed this admin's account a moment ago
-		s.message(w, r, http.StatusForbidden, "Not allowed", "Your account isn't allowed to do that.")
+		s.notAllowed(w, r)
 		return
 	case errors.As(err, &no) || errors.Is(err, errEmailTaken): // someone changed the person's account a moment ago
 		s.message(w, r, http.StatusConflict, "No link made", "This account was changed a moment ago, so no link was made. Open it again from People.")
@@ -136,7 +136,7 @@ func (s *Server) newLink(w http.ResponseWriter, r *http.Request, admin *User, ti
 		s.fail(w, r, err)
 		return
 	}
-	s.log.InfoContext(r.Context(), "enrollment link made", "user", admin.ID, "reset", reset)
+	s.log.InfoContext(r.Context(), "sign-up link made", "user", admin.ID, "reset", reset)
 	s.render(w, r, http.StatusOK, "message", &messageView{
 		view: view{Title: title, User: admin},
 		Message: fmt.Sprintf("Send this link to %s yourself: it isn't emailed. It works once, within %.0f minutes, and is shown only once. "+
@@ -167,7 +167,7 @@ func (s *Server) person(w http.ResponseWriter, r *http.Request) *User {
 func (s *Server) showPerson(w http.ResponseWriter, r *http.Request, status int, admin, user *User, problem, notice string) {
 	s.render(w, r, status, "person", &personView{
 		view:   view{Title: user.Name, User: admin, Problem: problem, Notice: notice},
-		Person: listPerson(user, admin)})
+		Person: newPersonRow(user, admin)})
 }
 
 func (s *Server) personPage(w http.ResponseWriter, r *http.Request) {
@@ -201,19 +201,19 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var notice string
 	switch {
-	case action == "off" && !user.Disabled:
-		err = s.st.SetDisabled(ctx, admin.ID, user.ID, true, now)
+	case action == "deactivate" && !user.Deactivated:
+		err = s.st.SetDeactivated(ctx, admin.ID, user.ID, true, now)
 		notice = "The account is deactivated, and signed out everywhere."
-	case action == "on" && user.Disabled:
-		err = s.st.SetDisabled(ctx, admin.ID, user.ID, false, now)
+	case action == "reactivate" && user.Deactivated:
+		err = s.st.SetDeactivated(ctx, admin.ID, user.ID, false, now)
 		notice = "The account is active again."
 	case action == "role" && role.Valid():
 		err = s.st.SetRole(ctx, admin.ID, user.ID, role, now)
 		notice = "Role changed."
-	case action == "link" && !user.Enrolled() && !user.Disabled:
+	case action == "link" && !user.Enrolled() && !user.Deactivated:
 		s.newLink(w, r, admin, "New sign-up link", user, false)
 		return
-	case action == "reset" && user.Enrolled() && !user.Disabled:
+	case action == "reset" && user.Enrolled() && !user.Deactivated:
 		s.newLink(w, r, admin, "New sign-up link", user, true)
 		return
 	default:
@@ -224,7 +224,7 @@ func (s *Server) changePerson(w http.ResponseWriter, r *http.Request) {
 		user, err = s.st.UserByID(ctx, user.ID)
 	}
 	if errors.Is(err, errNotAllowed) { // another admin changed this admin's account a moment ago
-		s.message(w, r, http.StatusForbidden, "Not allowed", "Your account isn't allowed to do that.")
+		s.notAllowed(w, r)
 		return
 	}
 	if err != nil {

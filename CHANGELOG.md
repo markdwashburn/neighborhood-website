@@ -16,7 +16,7 @@ early development: anything may change between them.
   sign in with a password and an authenticator app. Admins are added with the new
   `create-admin` command, which prints a one-time sign-up link. Sessions end after
   2 hours without use, and 8 hours after signing in.
-- Editing in the editor: the site's general text, events and news, with drafts, a
+- Editing in the editor: the site's details, events and news, with drafts, a
   preview page that a saved draft is published from, unpublishing, and a history of
   every version that earlier versions can be restored from. Formatted text, tables
   included, is shown in the preview and the history as the site shows it.
@@ -36,14 +36,48 @@ early development: anything may change between them.
   italic, lists, links, subheadings and simple tables. Anything else is refused with
   a message.
 - New commands: `import` and `export` (the content, as a content folder), `backup`
-  and `restore` (the database and images), and `check`. README.md has the command
+  and `restore` (the database and images), and `check`. The docs have the command
   lines. A restore needs the editor stopped first, and refuses to run otherwise.
 
 ### Changed
 
-- The content format is now version 2: in `content.json`, set `schemaVersion` to `2`
-  and write `intro` as one text (an empty line between paragraphs) instead of a list.
-  Content already in a site's database is converted when the site starts.
+- The editor's addresses say "sign in": `/sign-in`, `/sign-out` and
+  `/sign-out-everywhere` replace `/login`, `/logout` and `/logout-everywhere`.
+- Recovery codes are longer: four groups of four characters, in place of two
+  groups of five.
+- The database starts from one schema file. A database made by an earlier
+  unreleased build can't be opened: start with an empty data volume.
+- A news item's text is `text` in `content.json`, in place of `summary`.
+- The editor's "General text" is now "Site details".
+- The links form shows only the rows in use, with "Add a link" or "Add another link" to
+  unfold one more, up to 6 links (the limit was 20). Sending the form closes gaps
+  between rows.
+- When the web server refuses an editor request, or can't reach the editor, it
+  shows a page in the editor's style that says what to do, with the security
+  headers, in place of its built-in error page. These pages answer only at the
+  editor's address.
+- Signing in from a browser that's already signed in ends the earlier session.
+- A command refuses a flag it doesn't use, such as `backup -email`, instead of
+  ignoring it.
+- The calendar feed is served as `text/calendar; charset=utf-8`.
+- The editor has a "Skip to content" link, like the public site.
+- News dates are set by publishing: a news item gets its date when it goes on the
+  site, and "Updated" with the date of any later publish. Unpublishing it and
+  publishing it again dates it as new. The editor's news form no longer has a date
+  field.
+- In the calendar feed, an event keeps its ID when its title or time changes, and
+  each entry says when it last changed and how many times. The feed says which
+  site it belongs to, and event IDs no longer contain the site's address. Calendar apps that
+  subscribed before this change see each event as new once.
+- The bottom of each page can link to any sites, in place of the
+  fixed Facebook and Instagram links. The editor suggests each link's text from its
+  address.
+- The content format is now version 3: in `content.json`, set `schemaVersion` to `3`,
+  write `intro` as one text (an empty line between paragraphs) instead of a list,
+  and replace `social` with `links`, a list of `url` and `text` pairs. A news item
+  has `published` in place of `date`, and may have `updated`; both are moments in
+  UTC, such as `2026-12-10T15:04:05Z`. Events may have `id`, `sequence`,
+  `published` and `updated`.
   The introduction and news text are now read as formatted text, so text that was
   fine before can be refused (HTML tags, lines starting with `>` or `#`, backticks)
   or look different (`*word*` becomes italic). If the site doesn't start after the

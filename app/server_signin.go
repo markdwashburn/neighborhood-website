@@ -11,17 +11,17 @@ import (
 	"time"
 )
 
-func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
+func (s *Server) signInForm(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.user(r); err == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, http.StatusOK, "login", &view{Title: "Sign in"})
+	s.render(w, r, http.StatusOK, "signin", &view{Title: "Sign in"})
 }
 
-// login checks an email address, password and code. Whatever is wrong, the
+// signIn checks an email address, password and code. Whatever is wrong, the
 // answer is the same, so it gives nothing away about which accounts exist.
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	ctx, now := r.Context(), s.now()
 	email := normalizeEmail(r.PostFormValue("email"))
 	password, code := r.PostFormValue("password"), normalizeCode(r.PostFormValue("code"))
@@ -45,33 +45,33 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 	// The try is counted before it's checked, so that many tries sent at the same
 	// moment can't all slip in ahead of the slow-down.
-	allowed, tries, err := s.st.CountLogin(ctx, who, now, failuresFade, loginWait)
+	allowed, tries, err := s.st.CountSignIn(ctx, who, now, failuresFade, signInWait)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if !allowed {
-		s.render(w, r, http.StatusTooManyRequests, "login", &view{Title: "Sign in",
+		s.render(w, r, http.StatusTooManyRequests, "signin", &view{Title: "Sign in",
 			Problem: "Too many attempts. Wait a few minutes, then try again."})
 		return
 	}
 
-	user, how, err := s.checkLogin(ctx, email, password, code, now)
+	user, how, err := s.checkSignIn(ctx, email, password, code, now)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if user == nil {
 		s.log.InfoContext(ctx, "sign-in failed", "failures", tries)
-		s.render(w, r, http.StatusUnauthorized, "login", &view{Title: "Sign in",
+		s.render(w, r, http.StatusUnauthorized, "signin", &view{Title: "Sign in",
 			Problem: "That email address, password or code isn't right."})
 		return
 	}
 
 	token, newDevice := newToken(), newToken()
 	err = errors.Join(
-		s.st.ClearLoginFailures(ctx, who),
-		s.st.AddSession(ctx, user.ID, hashSecret(token), now),
+		s.st.ClearSignInFailures(ctx, who),
+		s.st.AddSession(ctx, user.ID, hashSecret(token), sessionHash(r), now),
 		// A new cookie each time, so one that was copied stops being known.
 		s.st.ReplaceDevice(ctx, user.ID, device, hashSecret(newDevice), now, deviceFor),
 	)
@@ -88,13 +88,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// checkLogin returns the person the email address, password and code belong to,
+// checkSignIn returns the person the email address, password and code belong to,
 // and whether the code was from the authenticator or a recovery code. It returns
 // nil if anything doesn't match.
-func (s *Server) checkLogin(ctx context.Context, email, password, code string, now time.Time) (*User, string, error) {
+func (s *Server) checkSignIn(ctx context.Context, email, password, code string, now time.Time) (*User, string, error) {
 	user, err := s.st.UserByEmail(ctx, email)
-	if errors.Is(err, errNotFound) || (err == nil && (!user.Enrolled() || user.Disabled)) {
-		verifyPassword(password, dummyHash) // take as long as a real check would
+	if errors.Is(err, errNotFound) || (err == nil && (!user.Enrolled() || user.Deactivated)) {
+		verifyPassword(password, dummyHash()) // take as long as a real check would
 		return nil, "", nil
 	}
 	if err != nil {
@@ -132,15 +132,16 @@ func (s *Server) checkCode(ctx context.Context, user *User, code string, now tim
 	return s.st.UseTOTPStep(ctx, user.ID, step)
 }
 
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	s.signOut(w, r, false)
+func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
+	s.endSessions(w, r, false)
 }
 
-func (s *Server) logoutEverywhere(w http.ResponseWriter, r *http.Request) {
-	s.signOut(w, r, true)
+func (s *Server) signOutEverywhere(w http.ResponseWriter, r *http.Request) {
+	s.endSessions(w, r, true)
 }
 
-func (s *Server) signOut(w http.ResponseWriter, r *http.Request, everywhere bool) {
+// endSessions signs the person out: of this browser, or of every browser.
+func (s *Server) endSessions(w http.ResponseWriter, r *http.Request, everywhere bool) {
 	user := s.signedIn(w, r)
 	if user == nil {
 		return
@@ -156,5 +157,5 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request, everywhere bool
 		return
 	}
 	s.setCookie(w, sessionCookie, "", -1)
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 }

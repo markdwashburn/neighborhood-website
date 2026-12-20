@@ -14,9 +14,14 @@ import (
 
 // field describes one input on a form.
 type field struct {
-	Name     string // the field's name in the content, such as "title" or "social.facebook"
-	Label    string
-	Type     string // text, url, date, datetime-local, or textarea
+	Name    string // the field's name in the content, such as "title" or "links.0.url"
+	Label   string
+	Heading string // starts a group of fields: shown above this one
+	Intro   string // explains the group, under its heading
+	// Reveal folds the form away from this field on, behind a button with these
+	// words, until the person asks for it. The button goes away once it's used.
+	Reveal   string
+	Type     string // text, url, datetime-local, or textarea
 	Required bool
 	Markdown bool   // a longer text that may use formatting
 	Help     string // shown under the input
@@ -41,6 +46,13 @@ type kindForm interface {
 	title() string
 	// fields lists the form's inputs, filled with vals and marked with problems.
 	fields(vals values, problems map[string]string) []field
+	// pageFields lists the inputs as the item's page lays them out: fields, with
+	// any folding the form has.
+	pageFields(vals values, problems map[string]string) []field
+	// tidy puts submitted values in the order the form keeps them in. It runs as
+	// a form is read, before any checking, so a problem names a field where the
+	// form shown again has it.
+	tidy(vals values)
 	// values reads an item's stored fields into form values.
 	values(data string) (values, error)
 	// check builds an item from form values and checks it the same way content
@@ -60,30 +72,6 @@ const (
 		`then "|---|---|", then one row for each line of the table).`
 	linkHelp = "A complete address that starts with https://"
 )
-
-// The site's general text. The photo, the site's address and the time zone aren't
-// listed, so the editor can't change them and keeps them as they are.
-var siteForm = form[Site]{
-	name: "General text",
-	inputs: []input[Site]{
-		{field{Name: "siteName", Label: "Site name", Type: "text", Required: true},
-			func(s *Site) *string { return &s.SiteName }},
-		{field{Name: "organizationName", Label: "Organization name", Type: "text", Help: "Shown at the bottom of each page."},
-			func(s *Site) *string { return &s.OrganizationName }},
-		{field{Name: "tagline", Label: "Tagline", Type: "text", Help: "One line under the site's name."},
-			func(s *Site) *string { return &s.Tagline }},
-		{field{Name: "description", Label: "Description for search engines", Type: "textarea",
-			Help: "One or two plain sentences. Search engines and shared links show it."},
-			func(s *Site) *string { return &s.Description }},
-		{field{Name: "intro", Label: "Introduction", Type: "textarea", Markdown: true, Help: markdownHelp},
-			func(s *Site) *string { return &s.Intro }},
-		{field{Name: "social.facebook", Label: "Facebook page", Type: "url", Help: linkHelp},
-			func(s *Site) *string { return &s.Social.Facebook }},
-		{field{Name: "social.instagram", Label: "Instagram page", Type: "url", Help: linkHelp},
-			func(s *Site) *string { return &s.Social.Instagram }},
-	},
-	checkItem: func(s *Site, k *checker, _ *time.Location) { s.check(k) },
-}
 
 var eventForm = form[Event]{
 	name: "Event",
@@ -114,10 +102,8 @@ var newsForm = form[News]{
 	inputs: []input[News]{
 		{field{Name: "title", Label: "Title", Type: "text", Required: true},
 			func(n *News) *string { return &n.Title }},
-		{field{Name: "date", Label: "Date", Type: "date", Required: true},
-			func(n *News) *string { return &n.Date }},
-		{field{Name: "summary", Label: "Text", Type: "textarea", Markdown: true, Help: markdownHelp},
-			func(n *News) *string { return &n.Summary }},
+		{field{Name: "text", Label: "Text", Type: "textarea", Markdown: true, Help: markdownHelp},
+			func(n *News) *string { return &n.Text }},
 	},
 	checkItem: func(n *News, k *checker, _ *time.Location) { n.check(k) },
 }
@@ -132,6 +118,8 @@ type form[T any] struct {
 	name      string
 	inputs    []input[T]
 	checkItem func(item *T, k *checker, zone *time.Location)
+	arrange   func([]field) []field       // optional: lays the fields out for the item's page
+	tidyVals  func(values)                // optional: puts submitted values in the form's order
 	line      func(item *T) template.HTML // optional: one line that shows an item that passed its checks as the site will
 }
 
@@ -150,6 +138,20 @@ func (f form[T]) fields(vals values, problems map[string]string) []field {
 		out[i].Value, out[i].Problem = vals[in.Name], problems[in.Name]
 	}
 	return out
+}
+
+func (f form[T]) pageFields(vals values, problems map[string]string) []field {
+	out := f.fields(vals, problems)
+	if f.arrange != nil {
+		out = f.arrange(out)
+	}
+	return out
+}
+
+func (f form[T]) tidy(vals values) {
+	if f.tidyVals != nil {
+		f.tidyVals(vals)
+	}
 }
 
 func (f form[T]) values(data string) (values, error) {
@@ -197,5 +199,6 @@ func submittedValues(r *http.Request, f kindForm) values {
 	for _, in := range f.fields(nil, nil) {
 		vals[in.Name] = strings.TrimSpace(strings.ReplaceAll(r.PostFormValue(in.Name), "\r\n", "\n"))
 	}
+	f.tidy(vals)
 	return vals
 }

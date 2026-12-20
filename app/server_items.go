@@ -5,6 +5,7 @@ package main
 // server_editing.go; the item's preview is in server_preview.go.
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,13 +14,13 @@ import (
 	"time"
 )
 
-// homeView is the list of content.
-type homeView struct {
+// contentListView is the list of content.
+type contentListView struct {
 	view
 	Behind   bool // the site's pages are older than what's published, shown to people who publish
-	SiteItem *listed
-	Events   []listed
-	News     []listed
+	SiteItem *contentRow
+	Events   []contentRow
+	News     []contentRow
 }
 
 // itemView is one item's form.
@@ -29,43 +30,34 @@ type itemView struct {
 	Status       string
 	SavedAt      string
 	Fields       []field
-	CanUnpublish bool   // it's on the site, and isn't the general text, which always is
+	CanUnpublish bool   // it's on the site, and isn't the site details, which always is
 	NewToken     string // for a new item: names this form, so sending it twice makes one item
-	Invalid      bool   // some fields have problems, listed above the form
+	Invalid      bool   // some fields have problems, contentRow above the form
 }
 
-// listed is one line in the editor's list of content.
-type listed struct {
+// contentRow is one line in the editor's list of content.
+type contentRow struct {
 	ID     int64
 	Title  string
-	When   string // an event's start or a news item's date, for sorting and display
+	When   string // an event's start or a news item's published date, for sorting and display
 	Status string
 	Tone   string // how the status looks: "ok", "wait" or "off"
 }
 
-func itemStatus(it Item) string {
+// itemStatus says where an item stands, and how that looks in a list: "ok" (on
+// the site as it is), "wait" (changes not yet published) or "off" (not on the
+// site).
+func itemStatus(it Item) (status, tone string) {
 	switch {
 	case it.Published == 0:
-		return "Draft"
+		return "Draft", "off"
 	case it.Draft != 0:
-		return "Published, with unpublished changes"
+		return "Published, with unpublished changes", "wait"
 	}
-	return "Published"
+	return "Published", "ok"
 }
 
-// itemTone is how an item's status looks in a list: on the site as it is,
-// waiting on something, or not on the site.
-func itemTone(it Item) string {
-	switch {
-	case it.Published == 0:
-		return "off"
-	case it.Draft != 0:
-		return "wait"
-	}
-	return "ok"
-}
-
-func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+func (s *Server) contentList(w http.ResponseWriter, r *http.Request) {
 	user := s.allowed(w, r, PermEditContent)
 	if user == nil {
 		return
@@ -75,15 +67,17 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := &homeView{view: view{Title: "Site content", User: user, Notice: notices[r.URL.Query().Get("done")]},
+	v := &contentListView{view: view{Title: "Site content", User: user, Notice: notices[r.URL.Query().Get("done")]},
 		Behind: s.behind.Load() && user.Role.Can(PermPublish)}
+	showIn := s.showIn(r)
 	for _, it := range items {
 		vals, err := forms[it.Kind].values(it.Data)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		line := listed{ID: it.ID, Title: vals["title"], Status: itemStatus(it), Tone: itemTone(it)}
+		status, tone := itemStatus(it)
+		line := contentRow{ID: it.ID, Title: vals["title"], Status: status, Tone: tone}
 		switch it.Kind {
 		case kindSite:
 			line.Title = "Site name, introduction and links"
@@ -92,24 +86,33 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			line.When = strings.Replace(vals["start"], "T", " at ", 1)
 			v.Events = append(v.Events, line)
 		case kindNews:
-			line.When = vals["date"]
+			if at, err := time.Parse(timeFormat, it.PublishedAt); err == nil {
+				line.When = at.In(showIn).Format(dateLayout)
+			}
 			v.News = append(v.News, line)
 		}
 	}
-	slices.SortStableFunc(v.Events, func(a, b listed) int { return strings.Compare(a.When, b.When) })
-	slices.SortStableFunc(v.News, func(a, b listed) int { return strings.Compare(b.When, a.When) })
-	s.render(w, r, http.StatusOK, "home", v)
+	slices.SortStableFunc(v.Events, func(a, b contentRow) int { return strings.Compare(a.When, b.When) })
+	// Newest first, with news that was never published (no date yet) on top.
+	slices.Reverse(v.News)
+	slices.SortStableFunc(v.News, func(a, b contentRow) int {
+		if a.When == "" || b.When == "" {
+			return cmp.Compare(a.When, b.When) // the one without a date first
+		}
+		return cmp.Compare(b.When, a.When)
+	})
+	s.render(w, r, http.StatusOK, "content", v)
 }
 
 // notices are the confirmations shown after a change, chosen by the "done" value
 // in the address the browser is sent to.
 var notices = map[string]string{
-	"saved":     "Draft saved.",
-	"published": "Published. The site now shows this version.",
-	"discarded": "Draft discarded.",
-	"down":      "Unpublished: it's no longer on the site. It's kept as a draft, so you can publish it again.",
-	"restored":  "Restored as a draft. Check it, then publish.",
-	"same":      "Nothing new to publish.",
+	"saved":       "Draft saved.",
+	"published":   "Published. The site now shows this version.",
+	"discarded":   "Draft discarded.",
+	"unpublished": "Unpublished: it's no longer on the site. It's kept as a draft, so you can publish it again.",
+	"restored":    "Restored as a draft. Check it, then publish.",
+	"same":        "Nothing new to publish.",
 }
 
 const savedAtLayout = longDate + " at 3:04 PM"
@@ -137,7 +140,7 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, status int, us
 	v := &itemView{
 		view: view{Title: "New " + strings.ToLower(f.title()), User: user, Problem: problem,
 			Notice: notices[r.URL.Query().Get("done")]},
-		Item: it, Fields: f.fields(vals, c.problems),
+		Item: it, Fields: f.pageFields(vals, c.problems),
 		Invalid: len(c.problems) > 0,
 	}
 	v.CanUnpublish = user.Role.Can(PermPublish) && it.Published != 0 && it.Kind != kindSite
@@ -147,7 +150,8 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, status int, us
 		}
 	}
 	if it.ID != 0 {
-		v.Title, v.Status, v.SavedAt = f.title(), itemStatus(*it), it.SavedAt.In(s.showIn(r)).Format(savedAtLayout)
+		v.Status, _ = itemStatus(*it)
+		v.Title, v.SavedAt = f.title(), it.SavedAt.In(s.showIn(r)).Format(savedAtLayout)
 	}
 	if v.Invalid && problem == "" {
 		v.Problem = "Some fields need fixing. Nothing was saved."
@@ -223,9 +227,5 @@ func (s *Server) newItemForm(w http.ResponseWriter, r *http.Request) {
 	if it == nil {
 		return
 	}
-	vals := values{}
-	if it.Kind == kindNews {
-		vals["date"] = s.now().In(s.showIn(r)).Format(dateLayout)
-	}
-	s.itemPage(w, r, http.StatusOK, user, it, vals, checked{}, "")
+	s.itemPage(w, r, http.StatusOK, user, it, values{}, checked{}, "")
 }

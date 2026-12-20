@@ -159,4 +159,6 @@ nav a[aria-current="page"] { color: var(--brand); }
 .site-footer a { color: var(--footer-link); }
 .site-footer p { margin: 0.25rem 0; }
 .footer-name { font-size: 1.25rem; }
+.footer-links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0.25rem 0; padding: 0; list-style: none; }
+.footer-links a { display: inline-block; padding-block: 0.6rem; }
 .credit { margin-top: 1rem; font-size: 0.875rem; }

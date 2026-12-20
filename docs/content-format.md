@@ -10,7 +10,7 @@ Only `schemaVersion` and `siteName` are required.
 
 | Field | Required | What it is |
 | --- | --- | --- |
-| `schemaVersion` | Yes | The content format's version: `2` |
+| `schemaVersion` | Yes | The content format's version: `3` |
 | `siteName` | Yes | The site's name, at the top of every page |
 | `organizationName` | No | The group's name, in the footer |
 | `tagline` | No | A short line under the site's name |
@@ -19,9 +19,9 @@ Only `schemaVersion` and `siteName` are required.
 | `siteUrl` | With events | The site's address, starting with `https://` |
 | `timeZone` | With events | The neighborhood's time zone, such as `America/New_York` |
 | `photo` | No | `file`, `alt` (required), `caption` and `credit` (`text`, `url`) |
-| `events` | No | A list, each with `title`, `start`, and optionally `end` and `location` |
-| `news` | No | A list, each with `date`, `title` and optionally `summary` |
-| `social` | No | The addresses of the group's `facebook` and `instagram` pages |
+| `events` | No | A list, each with `title`, `start`, and optionally `end` and `location`. `export` adds `id`, `sequence`, `published` and `updated`: see [Calendar entries](behavior.md#calendar-entries) |
+| `news` | No | A list, each with `published`, `title` and optionally `text` and `updated` |
+| `links` | No | Up to 6 links for the bottom of each page, each with `url` and `text` |
 
 ## Photo
 
@@ -31,11 +31,14 @@ describes the photo for people who can't see it.
 ## Dates and times
 
 Events use local time in the `timeZone`, such as `2027-01-07T19:00`. News uses
-dates, such as `2026-12-10`.
+moments in UTC, such as `2026-12-10T15:04:05Z`: `published` is when the item went on
+the site, and `updated`, if it's there, when it was last published again.
+The site shows only their dates, in the `timeZone`. In the editor nobody
+types these: see [News dates](behavior.md#news-dates) in Behavior.
 
 ## Formatted text
 
-`intro` and a news item's `summary` are written in Markdown, limited to what keeps
+`intro` and a news item's `text` are written in Markdown, limited to what keeps
 pages tidy and accessible. Other fields are plain text. The allowed formatting and
 the text limits are the same as in the editor: see
 [Formatted text](behavior.md#formatted-text) and [Limits](behavior.md#limits) in

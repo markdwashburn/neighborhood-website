@@ -13,8 +13,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sync"
-	"syscall"
 	"time"
 )
 
@@ -33,13 +31,12 @@ const (
 // page is everything a template can use. Templates read it; they never change it.
 type page struct {
 	*Content
-	IntroHTML   template.HTML // the introduction, from its Markdown
-	Title       string
-	IsHome      bool
-	Upcoming    []eventView
-	RecentNews  []newsView
-	SocialLinks []socialLink
-	Calendar    bool // whether calendar.ics exists
+	IntroHTML  template.HTML // the introduction, from its Markdown
+	Title      string
+	IsHome     bool
+	Upcoming   []eventView
+	RecentNews []newsView
+	Calendar   bool // whether calendar.ics exists
 
 	// Error pages only.
 	Heading string
@@ -56,21 +53,17 @@ type eventView struct {
 }
 
 type newsView struct {
-	Title    string
-	Summary  template.HTML // from its Markdown
-	DateTime string        // such as 2026-12-10
-	Display  string        // such as December 10, 2026
+	Title     string
+	Text      template.HTML // from its Markdown
+	Published dateView      // when it was first published
+	Updated   *dateView     // when it was last published again; nil if it wasn't
 }
 
-type socialLink struct {
-	Name string
-	URL  string
-}
-
-// Render writes the whole site to out: the home page, the error pages, the
-// calendar feed if there are events, the app's static files and the content's
-// photo. It builds every file in memory first, then empties out and writes them,
-// so a failure while building leaves the previous site in place.
+// Render writes the whole site to out: the home page, the error pages (the
+// site's and the editor's), the calendar feed if there are events, the app's
+// static files and the content's photo. It builds every file in memory first, then writes them and removes
+// files the site no longer has, so a failure while building leaves the previous
+// site in place.
 func Render(c *Content, out *os.Root, now time.Time) error {
 	files, err := build(c, now)
 	if err != nil {
@@ -78,84 +71,6 @@ func Render(c *Content, out *os.Root, now time.Time) error {
 	}
 	return writeFiles(out, files)
 }
-
-// writeFiles makes files (by their path in the folder) the whole contents of out.
-// The site is being served from out meanwhile, so each file is written under
-// another name and then moved into place in one step: a visitor gets the old file
-// or the new one, never half of one. What an earlier build left behind is removed
-// last.
-func writeFiles(out *os.Root, files map[string][]byte) error {
-	dirs := map[string]bool{}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			dirs[dir] = true
-		}
-		if err := out.MkdirAll(path.Dir(name), 0o755); err != nil {
-			return fmt.Errorf("output: %w", err)
-		}
-		if err := out.WriteFile(name+newSuffix, files[name], 0o644); err != nil {
-			return fmt.Errorf("output: %w", err)
-		}
-		if err := out.Rename(name+newSuffix, name); err != nil {
-			return fmt.Errorf("output: %w", err)
-		}
-	}
-
-	var stale []string
-	err := fs.WalkDir(out.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
-		switch _, wanted := files[name]; {
-		case err != nil:
-			return err
-		case name == "." || wanted || dirs[name]:
-			return nil
-		case entry.IsDir():
-			stale = append(stale, name)
-			return fs.SkipDir
-		}
-		stale = append(stale, name)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("output: %w", err)
-	}
-	for _, name := range stale {
-		if err := out.RemoveAll(name); err != nil {
-			return fmt.Errorf("output: %w", err)
-		}
-	}
-	return nil
-}
-
-// newSuffix ends the name a file is written under before it's moved into place.
-const newSuffix = ".new"
-
-// lockOutput waits until no other process (or request) is writing the site, and
-// keeps the others out until the returned function is called. The operating
-// system holds the lock on the folder itself; nothing is written. Whoever changes
-// the site takes it before reading the content, so the pages written last are
-// always built from the newest content.
-func lockOutput(out *os.Root) (func(), error) {
-	// Requests in this program wait here, not in the operating system's lock
-	// below: each wait there holds a thread, and the container allows few.
-	outputTurn.Lock()
-	dir, err := out.Open(".")
-	if err != nil {
-		outputTurn.Unlock()
-		return nil, fmt.Errorf("output: %w", err)
-	}
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil { //nolint:gosec // a file descriptor fits an int
-		_ = dir.Close()
-		outputTurn.Unlock()
-		return nil, fmt.Errorf("output: %w", err)
-	}
-	return func() {
-		_ = dir.Close() // closing the folder releases the lock
-		outputTurn.Unlock()
-	}, nil
-}
-
-// outputTurn is this program's own queue for lockOutput.
-var outputTurn sync.Mutex
 
 // build returns every output file, by its path in the output folder.
 func build(c *Content, now time.Time) (map[string][]byte, error) {
@@ -169,6 +84,11 @@ func build(c *Content, now time.Time) (map[string][]byte, error) {
 	if len(c.Events) > 0 {
 		files["calendar.ics"] = calendar(c, now)
 	}
+	editorPages, err := editorErrorFiles(c.SiteName)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(files, editorPages)
 
 	p, err := newPage(c, now)
 	if err != nil {
@@ -237,11 +157,8 @@ func execute(name string, p page) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// longDate is how a full date is written out, such as December 10, 2026.
-const longDate = "January 2, 2006"
-
 // introHTML formats the site's introduction. It sits under the page's <h1>, so
-// its subheadings are <h2>. The editor's preview uses it too.
+// its subheadings are <h2>.
 func introHTML(text string) (template.HTML, error) { return markdownHTML(text, 2) }
 
 // newsHTML formats a news item's text. The item's title is an <h3>, so
@@ -249,7 +166,7 @@ func introHTML(text string) (template.HTML, error) { return markdownHTML(text, 2
 func newsHTML(text string) (template.HTML, error) { return markdownHTML(text, 4) }
 
 // newPage prepares what the templates show: upcoming events (soonest first),
-// recent news (newest first) and the social links that are set.
+// recent news (newest first).
 func newPage(c *Content, now time.Time) (page, error) {
 	p := page{Content: c, Calendar: len(c.Events) > 0} // build writes calendar.ics then
 	var err error
@@ -280,64 +197,24 @@ func newPage(c *Content, now time.Time) (page, error) {
 		}
 	}
 
+	// News shows the date it was published where the site is.
+	zone := time.UTC
+	if z, err := time.LoadLocation(c.TimeZone); c.TimeZone != "" && err == nil {
+		zone = z
+	}
 	news := slices.Clone(c.News)
-	slices.SortStableFunc(news, func(a, b News) int { return b.DateTime.Compare(a.DateTime) })
+	slices.SortStableFunc(news, func(a, b News) int { return b.PublishedTime.Compare(a.PublishedTime) })
 	for _, n := range news[:min(len(news), maxNews)] {
-		summary, err := newsHTML(n.Summary)
+		text, err := newsHTML(n.Text)
 		if err != nil {
 			return page{}, fmt.Errorf("news %q: %w", n.Title, err)
 		}
-		p.RecentNews = append(p.RecentNews, newsView{
-			Title:    n.Title,
-			Summary:  summary,
-			DateTime: n.Date,
-			Display:  n.DateTime.Format(longDate),
-		})
-	}
-
-	for _, l := range []socialLink{{"Facebook", c.Social.Facebook}, {"Instagram", c.Social.Instagram}} {
-		if l.URL != "" {
-			p.SocialLinks = append(p.SocialLinks, l)
+		view := newsView{Title: n.Title, Text: text, Published: showDate(n.PublishedTime, zone)}
+		if !n.UpdatedTime.IsZero() {
+			updated := showDate(n.UpdatedTime, zone)
+			view.Updated = &updated
 		}
+		p.RecentNews = append(p.RecentNews, view)
 	}
 	return p, nil
-}
-
-// eventMeta describes when and where an event is, such as
-// "Thursday, 7–8:30 PM · Library" or "Saturday, 11 AM–1 PM".
-func eventMeta(e Event) string {
-	start, end := e.StartTime, e.EndTime
-	when := day(start) + ", "
-	switch {
-	case end.IsZero():
-		when += clock(start, true)
-	case !sameDay(start, end):
-		when += clock(start, true) + " to " + day(end) + ", " + clock(end, true)
-	case start.Format("PM") == end.Format("PM"): // "7–8:30 PM", not "7 PM–8:30 PM"
-		when += clock(start, false) + "–" + clock(end, true)
-	default:
-		when += clock(start, true) + "–" + clock(end, true)
-	}
-	if e.Location != "" {
-		when += " · " + e.Location
-	}
-	return when
-}
-
-// day writes the day of the week, such as Thursday.
-func day(t time.Time) string { return t.Format("Monday") }
-
-// sameDay reports whether two times fall on the same date.
-func sameDay(a, b time.Time) bool { return a.Format(dateLayout) == b.Format(dateLayout) }
-
-// clock writes a time of day as 7 PM or 8:30 PM, with or without AM/PM.
-func clock(t time.Time, ampm bool) string {
-	layout := "3:04"
-	if t.Minute() == 0 {
-		layout = "3"
-	}
-	if ampm {
-		layout += " PM"
-	}
-	return t.Format(layout)
 }

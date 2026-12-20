@@ -99,7 +99,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 	ctx, now := r.Context(), s.now()
 	next := nextPage(r.PostFormValue("next"))
 	who := tryKey("confirm", strconv.FormatInt(user.ID, 10))
-	allowed, tries, err := s.st.CountLogin(ctx, who, now, failuresFade, loginWait)
+	allowed, tries, err := s.st.CountSignIn(ctx, who, now, failuresFade, signInWait)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -123,7 +123,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 			"That password or code isn't right. Use the six-digit code your authenticator app is showing now.")
 		return
 	}
-	if err := errors.Join(s.st.ClearLoginFailures(ctx, who), s.st.ConfirmSession(ctx, user.ID, sessionHash(r), now)); err != nil {
+	if err := errors.Join(s.st.ClearSignInFailures(ctx, who), s.st.ConfirmSession(ctx, user.ID, sessionHash(r), now)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -149,7 +149,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	password := r.PostFormValue("password")
 	if problem := passwordProblem(password, r.PostFormValue("confirm")); problem != "" {
-		s.passwordPage(w, r, http.StatusBadRequest, user, problem)
+		s.passwordPage(w, r, http.StatusUnprocessableEntity, user, problem)
 		return
 	}
 	if err := s.st.SetPassword(r.Context(), user.ID, hashPassword(password), sessionHash(r), s.now()); err != nil {

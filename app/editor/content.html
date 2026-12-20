@@ -7,8 +7,8 @@
     {{- end}}
     <p>Changes are saved as drafts first. Nothing appears on the site until you publish it.</p>
 
-    <section class="panel" aria-labelledby="general-heading">
-      <h2 id="general-heading">General text</h2>
+    <section class="panel" aria-labelledby="details-heading">
+      <h2 id="details-heading">Site details</h2>
       {{- with .SiteItem}}
       <ul class="rows">
         {{template "row" .}}
@@ -48,6 +48,6 @@
 {{define "row" -}}
 <li>
           <span><a href="/items/{{.ID}}">{{.Title}}</a>{{with .When}} <span class="meta">{{.}}</span>{{end}}</span>
-          <span class="tag {{.Tone}}">{{.Status}}</span>
+          {{template "status" .}}
         </li>
 {{- end}}

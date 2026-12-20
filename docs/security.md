@@ -61,7 +61,7 @@ response.
   text is read with HTML turned off, and anything outside the allowed formatting
   refuses the save, so an editor can't add HTML or scripts to the site.
 - **Each page and each action** checks the session and the person's permission
-  again. Publishing and taking an item off the site need their own permission.
+  again. Publishing and unpublishing need their own permission.
 
 ## What isn't protected
 

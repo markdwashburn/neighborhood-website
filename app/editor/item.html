@@ -15,6 +15,16 @@
       <input type="hidden" name="token" value="{{.}}">
       {{- end}}
       {{- range .Fields}}
+      {{- with .Heading}}
+      <h2>{{.}}</h2>
+      {{- end}}
+      {{- with .Intro}}
+      <p class="meta">{{.}}</p>
+      {{- end}}
+      {{- if .Reveal}}
+      <details class="more">
+        <summary>{{.Reveal}}</summary>
+      {{- end}}
       <p>
         <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="meta">(optional)</span>{{end}}</label>
         {{- if eq .Type "textarea"}}
@@ -30,6 +40,10 @@
         {{- end}}
       </p>
       {{- end}}
+      {{- /* Each folded part holds the ones after it: close them all here. */}}
+      {{- range .Fields}}{{if .Reveal}}
+      </details>
+      {{- end}}{{end}}
       <p class="buttons">
         <button type="submit" name="action" value="save">Save and preview</button>
         <span class="meta">Saves a draft and shows a preview. You publish from there.</span>
@@ -48,7 +62,7 @@
     {{- if .CanUnpublish}}
     <form method="post" action="/items/{{.Item.ID}}">
       <input type="hidden" name="base" value="{{.Item.Current}}">
-      <p><button type="submit" name="action" value="takedown" class="quiet">Unpublish</button>
+      <p><button type="submit" name="action" value="unpublish" class="quiet">Unpublish</button>
         <span class="meta">Removes it from the site. It's kept here as a draft.</span></p>
     </form>
     {{- end}}

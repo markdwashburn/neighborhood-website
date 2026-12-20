@@ -10,9 +10,9 @@
         <input id="email" name="email" type="email" autocomplete="off" required maxlength="254" value="{{.Email}}" aria-describedby="email-help">
         <span id="email-help" class="meta">They'll sign in with this address. The editor doesn't send email to it.</span>
       </p>
-      <p>
+      <div class="field">
         {{template "role" .Role}}
-      </p>
+      </div>
       <p><button type="submit">Invite</button></p>
     </form>
 {{- end}}

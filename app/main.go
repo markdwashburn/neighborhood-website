@@ -13,7 +13,7 @@
 //	app serve     build the site, then stay running as the editor, where people
 //	              sign in and change the content (-listen, -url, -keys)
 //	app create-admin -email sam@example.org -name "Sam Example"
-//	              add an admin and print their one-time enrollment link;
+//	              add an admin and print their one-time sign-up link;
 //	              with -reset, reset an existing admin's sign-in
 //	app health    check that the running editor answers (for Docker)
 //	app check     only check the content folder; change nothing
@@ -36,14 +36,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
-	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
-	"syscall"
 	"time"
 	_ "time/tzdata" // time zone data built in, so the program doesn't need the image's
 )
@@ -82,6 +78,21 @@ func command(args []string) string {
 	return args[0]
 }
 
+// commandFlags lists the flags each command reads. A flag given to a command
+// that doesn't read it is refused, so that a mistake (a flag on the wrong
+// command) doesn't pass unnoticed.
+var commandFlags = map[string][]string{
+	"render":       {"data", "content", "out"},
+	"serve":        {"data", "content", "out", "keys", "listen", "url"},
+	"create-admin": {"data", "url", "email", "name", "reset"},
+	"health":       {"listen"},
+	"check":        {"content"},
+	"import":       {"data", "content"},
+	"export":       {"data"},
+	"backup":       {"data"},
+	"restore":      {"data"},
+}
+
 // run carries out one command. Archives go to stdout and come from stdin; messages
 // for people go to log.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Writer) error {
@@ -100,11 +111,25 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 	email := flags.String("email", "", "create-admin: the new admin's email address")
 	name := flags.String("name", "", "create-admin: the new admin's name")
 	reset := flags.Bool("reset", false, "create-admin: remove an existing admin's password, authenticator and recovery codes, and print a new link")
+	takes, known := commandFlags[cmd]
+	if !known {
+		// health isn't listed: it's for Docker's health check, not for people.
+		return fmt.Errorf("unknown command %q: use render, serve, create-admin, check, import, export, backup or restore", cmd)
+	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	var wrong error
+	flags.Visit(func(f *flag.Flag) { // each flag that was given
+		if wrong == nil && !slices.Contains(takes, f.Name) {
+			wrong = fmt.Errorf("%s doesn't take -%s: it takes -%s", cmd, f.Name, strings.Join(takes, ", -"))
+		}
+	})
+	if wrong != nil {
+		return wrong
 	}
 
 	switch cmd {
@@ -125,9 +150,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, log io.Wri
 		return nil
 	case "health":
 		return health(ctx, *listen)
-	case "render", "serve", "create-admin", "import", "export", "backup":
-	default:
-		return fmt.Errorf("unknown command %q: use render, serve, create-admin, check, import, export, backup or restore", cmd)
 	}
 
 	// The remaining commands all work on the open database. Only render and import
@@ -208,67 +230,6 @@ func envOr(name, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-// serve runs the editor until the program is told to stop (Docker sends SIGTERM),
-// then lets requests in progress finish.
-func serve(ctx context.Context, st *Store, data, out *os.Root, keysDir, listen, editorURL string, log io.Writer) error {
-	sealer, err := OpenSealer(keysDir)
-	if err != nil {
-		return err
-	}
-	logger := slog.New(slog.NewJSONHandler(log, nil))
-	editor, err := NewServer(st, sealer, editorURL, data, out, logger)
-	if err != nil {
-		return err
-	}
-	// The limits keep a slow or stuck connection from holding the server up.
-	srv := &http.Server{
-		Addr:              listen,
-		Handler:           editor.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 << 10,
-	}
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	stopped := make(chan error, 1)
-	go func() {
-		<-ctx.Done()
-		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		stopped <- srv.Shutdown(wait)
-	}()
-	logger.InfoContext(ctx, "editor listening", "address", listen, "url", editorURL)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("editor: %w", err)
-	}
-	return <-stopped
-}
-
-// health asks the editor running in this container whether it answers.
-func health(ctx context.Context, listen string) error {
-	_, port, err := net.SplitHostPort(listen)
-	if err != nil {
-		return fmt.Errorf("health: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/health", nil)
-	if err != nil {
-		return fmt.Errorf("health: %w", err)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("health: %w", err)
-	}
-	_ = res.Body.Close() // only the status matters
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("health: the editor answered %s", res.Status)
-	}
-	return nil
 }
 
 // check reads and checks a content folder without changing anything.
