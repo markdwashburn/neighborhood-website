@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadMinimal(t *testing.T) {
-	c, err := Load(writeContent(t, `{"schemaVersion": 2, "siteName": "Maple Hill"}`, nil))
+	c, err := Load(writeContent(t, `{"schemaVersion": 3, "siteName": "Maple Hill"}`, nil))
 	if err != nil {
 		t.Fatalf("Load() error = %v, want nil", err)
 	}
@@ -22,7 +22,7 @@ func TestLoadMinimal(t *testing.T) {
 
 func TestLoadFull(t *testing.T) {
 	root := writeContent(t, `{
-		"schemaVersion": 2,
+		"schemaVersion": 3,
 		"siteName": "Maple Hill Neighborhood",
 		"organizationName": "Maple Hill Neighborhood Association",
 		"tagline": "Good neighbors, one block at a time",
@@ -31,8 +31,8 @@ func TestLoadFull(t *testing.T) {
 		"timeZone": "America/New_York",
 		"photo": {"file": "hero.png", "alt": "A street", "credit": {"text": "Photo: someone", "url": "https://example.org/photo"}},
 		"events": [{"title": "Meeting", "start": "2027-01-07T19:00", "end": "2027-01-07T20:30"}],
-		"news": [{"date": "2026-12-10", "title": "News"}],
-		"social": {"facebook": "https://www.facebook.com/"}
+		"news": [{"published": "2026-12-10T15:00:00Z", "updated": "2026-12-12T15:00:00Z", "title": "News"}],
+		"links": [{"url": "https://www.facebook.com/", "text": "Facebook"}]
 	}`, map[string][]byte{"images/hero.png": pngBytes(t, 4, 3)})
 	c, err := Load(root)
 	if err != nil {
@@ -58,76 +58,83 @@ func TestLoadRejects(t *testing.T) {
 		want  string
 	}{
 		{name: "not JSON", json: `{`, want: "content.json"},
-		{name: "unknown field", json: `{"schemaVersion": 2, "siteName": "A", "taglin": "x"}`, want: `unknown field "taglin"`},
-		{name: "extra data", json: `{"schemaVersion": 2, "siteName": "A"} {}`, want: "extra data"},
+		{name: "unknown field", json: `{"schemaVersion": 3, "siteName": "A", "taglin": "x"}`, want: `unknown field "taglin"`},
+		{name: "extra data", json: `{"schemaVersion": 3, "siteName": "A"} {}`, want: "extra data"},
 		{name: "wrong schema version", json: `{"schemaVersion": 1, "siteName": "A"}`, want: "schemaVersion"},
 		{name: "missing schema version", json: `{"siteName": "A"}`, want: "schemaVersion"},
-		{name: "missing site name", json: `{"schemaVersion": 2}`, want: "siteName: required"},
-		{name: "control character", json: `{"schemaVersion": 2, "siteName": "A\u0007B"}`, want: "control character"},
-		{name: "line break", json: `{"schemaVersion": 2, "siteName": "A\nB"}`, want: "control character"},
-		{name: "too long", json: `{"schemaVersion": 2, "siteName": "` + strings.Repeat("a", 151) + `"}`, want: "longer than 150"},
-		{name: "spaces around", json: `{"schemaVersion": 2, "siteName": " A"}`, want: "spaces"},
-		{name: "javascript link", json: `{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "javascript:alert(1)"}}`, want: "https://"},
-		{name: "http link", json: `{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "http://example.org"}}`, want: "https://"},
-		{name: "relative link", json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "/about"}`, want: "https://"},
-		{name: "link with user", json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "https://u:p@example.org"}`, want: "https://"},
-		{name: "intro as a list (the old format)", json: `{"schemaVersion": 2, "siteName": "A", "intro": ["One."]}`, want: "intro"},
-		{name: "HTML in the intro", json: `{"schemaVersion": 2, "siteName": "A", "intro": "<b>Hello</b>"}`, want: "intro: HTML isn't supported"},
-		{name: "unsafe link in news", json: `{"schemaVersion": 2, "siteName": "A", "news": [{"date": "2026-12-10", "title": "T", "summary": "[x](javascript:alert(1))"}]}`, want: "news[0].summary: links must start with"},
-		{name: "unknown time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "Mars/Base"}`, want: "unknown time zone"},
-		{name: "Local time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "Local"}`, want: "timeZone"},
-		{name: "path as time zone", json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "../../etc/passwd"}`, want: "timeZone"},
+		{name: "missing site name", json: `{"schemaVersion": 3}`, want: "siteName: required"},
+		{name: "control character", json: `{"schemaVersion": 3, "siteName": "A\u0007B"}`, want: "control character"},
+		{name: "line break", json: `{"schemaVersion": 3, "siteName": "A\nB"}`, want: "control character"},
+		{name: "too long", json: `{"schemaVersion": 3, "siteName": "` + strings.Repeat("a", 151) + `"}`, want: "longer than 150"},
+		{name: "spaces around", json: `{"schemaVersion": 3, "siteName": " A"}`, want: "spaces"},
+		{name: "javascript link", json: `{"schemaVersion": 3, "siteName": "A", "links": [{"url": "javascript:alert(1)", "text": "x"}]}`, want: "links[0].url: must be a complete address starting with https://"},
+		{name: "http link", json: `{"schemaVersion": 3, "siteName": "A", "links": [{"url": "http://example.org", "text": "x"}]}`, want: "https://"},
+		{name: "link without text", json: `{"schemaVersion": 3, "siteName": "A", "links": [{"url": "https://example.org"}]}`, want: "links[0].text: required"},
+		{name: "link without an address", json: `{"schemaVersion": 3, "siteName": "A", "links": [{"text": "x"}]}`, want: "links[0].url: required"},
+		{name: "too many links", json: `{"schemaVersion": 3, "siteName": "A", "links": [` + strings.Repeat(`{"url": "https://example.org", "text": "x"},`, maxLinks) + `{"url": "https://example.org", "text": "x"}]}`, want: "more than 6 links"},
+		{name: "a field the format doesn't have", json: `{"schemaVersion": 3, "siteName": "A", "social": {"facebook": "https://www.facebook.com/"}}`, want: `unknown field "social"`},
+		{name: "news without a date", json: `{"schemaVersion": 3, "siteName": "A", "news": [{"title": "N"}]}`, want: "news[0].published: required"},
+		{name: "news updated before it was published", json: `{"schemaVersion": 3, "siteName": "A", "news": [{"title": "N", "published": "2026-12-10T15:00:00Z", "updated": "2026-12-09T15:00:00Z"}]}`, want: "news[0].updated: must not be before published"},
+		{name: "relative link", json: `{"schemaVersion": 3, "siteName": "A", "siteUrl": "/about"}`, want: "https://"},
+		{name: "link with user", json: `{"schemaVersion": 3, "siteName": "A", "siteUrl": "https://u:p@example.org"}`, want: "https://"},
+		{name: "intro as a list", json: `{"schemaVersion": 3, "siteName": "A", "intro": ["One."]}`, want: "intro"},
+		{name: "HTML in the intro", json: `{"schemaVersion": 3, "siteName": "A", "intro": "<b>Hello</b>"}`, want: "intro: HTML isn't supported"},
+		{name: "unsafe link in news", json: `{"schemaVersion": 3, "siteName": "A", "news": [{"published": "2026-12-10T15:00:00Z", "title": "T", "text": "[x](javascript:alert(1))"}]}`, want: "news[0].text: links must start with"},
+		{name: "unknown time zone", json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "Mars/Base"}`, want: "unknown time zone"},
+		{name: "Local time zone", json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "Local"}`, want: "timeZone"},
+		{name: "path as time zone", json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "../../etc/passwd"}`, want: "timeZone"},
 		{
 			name: "events without time zone",
-			json: `{"schemaVersion": 2, "siteName": "A", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 3, "siteName": "A", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "timeZone: required",
 		},
 		{
 			name: "events without site URL",
-			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC",
+			json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "siteUrl: required",
 		},
 		{
 			name: "bad event time",
-			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "Jan 7 at 7"}]}`,
 			want: "events[0].start",
 		},
 		{
 			name: "end before start",
-			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00", "end": "2027-01-07T18:00"}]}`,
 			want: "after start",
 		},
 		{
 			name: "duplicate event",
-			json: `{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
+			json: `{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://example.org",
 				"events": [{"title": "E", "start": "2027-01-07T19:00"}, {"title": "F", "start": "2027-01-07T19:00"},
 				{"title": "E", "start": "2027-01-07T19:00"}]}`,
 			want: "events[2]: same title and start as events[0]",
 		},
-		{name: "bad news date", json: `{"schemaVersion": 2, "siteName": "A", "news": [{"title": "N", "date": "12/10/2026"}]}`, want: "news[0].date"},
-		{name: "photo without alt", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png"}}`, files: onePNG, want: "photo.alt: required"},
-		{name: "photo path", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "../content.json", "alt": "x"}}`, want: "plain file name"},
-		{name: "photo SVG", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.svg", "alt": "x"}}`, want: "plain file name"},
-		{name: "photo missing", json: `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`, want: "not found"},
+		{name: "bad news date", json: `{"schemaVersion": 3, "siteName": "A", "news": [{"title": "N", "published": "12/10/2026"}]}`, want: "news[0].published: must look like 2026-12-10T15:04:05Z"},
+		{name: "news with only a date", json: `{"schemaVersion": 3, "siteName": "A", "news": [{"title": "N", "published": "2026-12-10"}]}`, want: "news[0].published"},
+		{name: "photo without alt", json: `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.png"}}`, files: onePNG, want: "photo.alt: required"},
+		{name: "photo path", json: `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "../content.json", "alt": "x"}}`, want: "plain file name"},
+		{name: "photo SVG", json: `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.svg", "alt": "x"}}`, want: "plain file name"},
+		{name: "photo missing", json: `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`, want: "not found"},
 		{
 			name:  "photo not an image",
-			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+			json:  `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.png": []byte("<svg/>")},
 			want:  "not a readable",
 		},
 		{
 			name:  "photo wrong type",
-			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.jpg", "alt": "x"}}`,
+			json:  `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.jpg", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.jpg": pngBytes(t, 1, 1)},
 			want:  "png image",
 		},
 		{
 			name:  "photo too large",
-			json:  `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+			json:  `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 			files: map[string][]byte{"images/a.png": make([]byte, maxPhotoBytes+1)},
 			want:  "larger than",
 		},
@@ -146,7 +153,7 @@ func TestLoadRejects(t *testing.T) {
 }
 
 func TestLoadTooLarge(t *testing.T) {
-	big := `{"schemaVersion": 2, "siteName": "A", "description": "` + strings.Repeat("a", maxContentBytes) + `"}`
+	big := `{"schemaVersion": 3, "siteName": "A", "description": "` + strings.Repeat("a", maxContentBytes) + `"}`
 	_, err := Load(writeContent(t, big, nil))
 	if err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("Load() error = %v, want a size error", err)
@@ -160,7 +167,7 @@ func TestPhotoSymlinkOutside(t *testing.T) {
 	if err := os.WriteFile(outside, pngBytes(t, 1, 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	root := writeContent(t, `{"schemaVersion": 2, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
+	root := writeContent(t, `{"schemaVersion": 3, "siteName": "A", "photo": {"file": "a.png", "alt": "x"}}`,
 		map[string][]byte{"images/.keep": nil})
 	if err := os.Symlink(outside, filepath.Join(root.Name(), "images", "a.png")); err != nil {
 		t.Fatal(err)
@@ -170,13 +177,13 @@ func TestPhotoSymlinkOutside(t *testing.T) {
 	}
 }
 
-// TestLoadUnreadable checks that a file the renderer isn't allowed to read is reported
-// as unreadable, not as missing: the renderer runs as its own user.
+// TestLoadUnreadable checks that a file the app isn't allowed to read is reported
+// as unreadable, not as missing: the app runs as its own user.
 func TestLoadUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read any file") // the test containers run as an ordinary user
 	}
-	root := writeContent(t, `{"schemaVersion": 2, "siteName": "A"}`, nil)
+	root := writeContent(t, `{"schemaVersion": 3, "siteName": "A"}`, nil)
 	if err := os.Chmod(filepath.Join(root.Name(), "content.json"), 0o200); err != nil {
 		t.Fatal(err)
 	}
@@ -189,11 +196,30 @@ func TestLoadUnreadable(t *testing.T) {
 // TestCheckReportsAll checks that several problems are reported together, so they
 // can be fixed in one pass.
 func TestCheckReportsAll(t *testing.T) {
-	c := Content{SchemaVersion: 1, Site: Site{Tagline: " x", Social: Social{Facebook: "http://x"}}}
+	c := Content{SchemaVersion: 1, Site: Site{Tagline: " x", Links: []Link{{URL: "http://x", Text: "x"}}}}
 	err := c.Check()
-	for _, want := range []string{"siteName", "tagline", "social.facebook"} {
+	for _, want := range []string{"siteName", "tagline", "links[0].url"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Check() error = %v, want it to mention %s", err, want)
+		}
+	}
+}
+
+// TestLinkText: a link's suggested text is a well-known site's name, or else
+// the address's host.
+func TestLinkText(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://www.facebook.com/groups/example": "Facebook",
+		"https://m.facebook.com/example":          "Facebook",
+		"https://WWW.Instagram.com/example":       "Instagram",
+		"https://www.example.org/newsletter":      "example.org",
+		"https://city.example.gov:8443/":          "city.example.gov",
+		"https://notfacebook.com/":                "notfacebook.com",
+		"not an address":                          "",
+		"":                                        "",
+	} {
+		if got := linkText(address); got != want {
+			t.Errorf("linkText(%q) = %q, want %q", address, got, want)
 		}
 	}
 }
@@ -203,11 +229,11 @@ func TestCheckReportsAll(t *testing.T) {
 // input, Parse must not crash, and anything it accepts must meet the rules the page
 // relies on.
 func FuzzParse(f *testing.F) {
-	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A"}`))
-	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A", "social": {"facebook": "https://x.org/"}}`))
-	f.Add([]byte(`{"schemaVersion": 2, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://x.org",
+	f.Add([]byte(`{"schemaVersion": 3, "siteName": "A"}`))
+	f.Add([]byte(`{"schemaVersion": 3, "siteName": "A", "links": [{"url": "https://x.org/", "text": "X"}]}`))
+	f.Add([]byte(`{"schemaVersion": 3, "siteName": "A", "timeZone": "UTC", "siteUrl": "https://x.org",
 		"events": [{"title": "E", "start": "2027-01-07T19:00"}]}`))
-	f.Add([]byte(`{"schemaVersion": 2, "siteName": "<script>", "siteUrl": "javascript:x"}`))
+	f.Add([]byte(`{"schemaVersion": 3, "siteName": "<script>", "siteUrl": "javascript:x"}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		c, err := Parse(data)
 		if err != nil {
@@ -217,7 +243,14 @@ func FuzzParse(f *testing.F) {
 		if k.text("siteName", c.SiteName, maxShortText, required); k.err() != nil {
 			t.Errorf("Parse(%q) accepted siteName %q", data, c.SiteName)
 		}
-		for _, u := range []string{c.SiteURL, c.Social.Facebook, c.Social.Instagram} {
+		links := []string{c.SiteURL}
+		for _, l := range c.Links {
+			links = append(links, l.URL)
+			if l.URL == "" || l.Text == "" {
+				t.Errorf("Parse(%q) accepted a link without an address or a text", data)
+			}
+		}
+		for _, u := range links {
 			if u != "" && !strings.HasPrefix(u, "https://") {
 				t.Errorf("Parse(%q) accepted link %q", data, u)
 			}

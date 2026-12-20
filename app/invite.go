@@ -40,7 +40,7 @@ func Invite(ctx context.Context, st *Store, actor int64, email, name string, rol
 		}
 		id, err = st.CreateUser(ctx, email, name, role, now)
 	case err != nil:
-	case user.Disabled:
+	case user.Deactivated:
 		return "", refused(email + "'s account is deactivated")
 	case user.Role != role:
 		return "", refused(fmt.Sprintf("%s has the role %q, not %q", email, user.Role, role))
@@ -58,7 +58,7 @@ func Invite(ctx context.Context, st *Store, actor int64, email, name string, rol
 	if err := st.AddEnrollment(ctx, actor, id, reset, hashSecret(token), now.Add(enrollmentFor), now); err != nil {
 		return "", err
 	}
-	if err := st.Audit(ctx, actor, "invited", personRef(id)+", role "+string(role), now); err != nil {
+	if err := st.Audit(ctx, actor, "sign-up link made", personRef(id)+", role "+string(role), now); err != nil {
 		return "", err
 	}
 	return base + "/enroll/" + token, nil

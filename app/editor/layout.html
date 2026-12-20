@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/editor.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-inner">
       {{- if .User}}
@@ -22,7 +23,7 @@
           <li><a href="/account"{{if eq .Nav "account"}} aria-current="true"{{end}}>Your account</a></li>
         </ul>
       </nav>
-      <form class="account" method="post" action="/logout">
+      <form class="account" method="post" action="/sign-out">
         <span class="meta"><span class="visually-hidden">Signed in as </span>{{.User.Name}}</span>
         <button type="submit" class="quiet">Sign out</button>
       </form>

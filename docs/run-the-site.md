@@ -142,7 +142,7 @@ docker compose run --rm -T app backup > backup.tar
 
 The backup is a consistent copy even if the content changes while it runs. Keep
 backups private: the database holds more than the site shows, including earlier
-versions of the content, items that were taken off the site, and the editors' names,
+versions of the content, unpublished items, and the editors' names,
 email addresses and sign-in records. Passwords and recovery codes are stored only as
 hashes, and authenticator secrets only encrypted.
 
@@ -187,7 +187,7 @@ docker compose logs
 
 This shows three logs:
 
-- **The page builder's:** the site's name, or any problems with the content.
+- **The app's:** the site's name, or any problems with the content.
 - **The editor's:** one line for each sign-in, failed sign-in, change to the content
   and request refused for lack of permission, naming the person by their number in the database, never by
   password, code or the text they wrote.

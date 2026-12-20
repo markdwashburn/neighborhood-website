@@ -120,7 +120,7 @@ func (k *checker) link(field, value string) {
 		return
 	}
 	u, err := url.Parse(value)
-	if err != nil || !strings.HasPrefix(value, "https://") || u.Host == "" || u.User != nil {
+	if err != nil || !strings.HasPrefix(value, "https://") || u.Hostname() == "" || u.User != nil {
 		k.fail(field, "must be a complete address starting with https://")
 	}
 }
@@ -164,10 +164,21 @@ func (k *checker) localTime(field, value string, loc *time.Location, need bool) 
 	return k.parseTime(field, value, localTimeLayout, "2027-01-07T19:00", loc, need)
 }
 
-// date checks a required date, such as 2026-12-10. It returns the zero time if the
-// value is missing or wrong.
-func (k *checker) date(field, value string) time.Time {
-	return k.parseTime(field, value, dateLayout, "2026-12-10", time.UTC, required)
+// utcTime checks a moment written in UTC, such as 2026-12-10T15:04:05Z. It returns
+// the zero time if the value is missing or wrong.
+func (k *checker) utcTime(field, value string, need bool) time.Time {
+	return k.parseTime(field, value, timeFormat, "2026-12-10T15:04:05Z", time.UTC, need)
+}
+
+// publishTimes checks and reads when an item went on the site and when it was
+// last published again, if it was: that can't be the earlier of the two.
+func (k *checker) publishTimes(published, updated string, need bool) (publishedAt, updatedAt time.Time) {
+	publishedAt = k.utcTime("published", published, need)
+	updatedAt = k.utcTime("updated", updated, optional)
+	if !updatedAt.IsZero() && updatedAt.Before(publishedAt) {
+		k.fail("updated", "must not be before published")
+	}
+	return publishedAt, updatedAt
 }
 
 func (k *checker) parseTime(field, value, layout, example string, loc *time.Location, need bool) time.Time {

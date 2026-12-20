@@ -3,18 +3,17 @@ package main
 // Saving in the editor: what happens when a form is sent. A save stores a draft;
 // other buttons publish the saved draft, discard it, or unpublish the item. Every
 // request needs a signed-in person with the right permission (allowed, in
-// server.go). The pages that show the forms are in server_items.go, and what each kind
+// server_auth.go). The pages that show the forms are in server_items.go, and what each kind
 // of item's form holds is described in forms.go.
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 )
 
 // saveItem handles every button on an item's page: save a draft, publish the
-// saved draft, discard the draft, or take the item off the site.
+// saved draft, discard the draft, or unpublish the item.
 func (s *Server) saveItem(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.user(r); errors.Is(err, errNotFound) {
 		s.signedOutWithText(w, r)
@@ -40,7 +39,7 @@ func (s *Server) saveItem(w http.ResponseWriter, r *http.Request) {
 		it, base = made, made.Current
 	}
 	action := r.PostFormValue("action")
-	if (action == "publish" || action == "takedown") && !s.may(w, r, user, PermPublish) {
+	if (action == "publish" || action == "unpublish") && !s.may(w, r, user, PermPublish) {
 		return
 	}
 	switch action {
@@ -54,12 +53,12 @@ func (s *Server) saveItem(w http.ResponseWriter, r *http.Request) {
 		if it.Published == 0 {
 			next = 0 // the item was only ever a draft: it's gone from the editor
 		}
-		s.withdrawn(w, r, user, it, next, "discarded", err)
-	case "takedown":
+		s.removed(w, r, user, it, next, "discarded", err)
+	case "unpublish":
 		err := s.republish(func(check func(*Content) error) error {
-			return s.st.TakeDown(r.Context(), it.ID, base, user.ID, s.now(), check)
+			return s.st.Unpublish(r.Context(), it.ID, base, user.ID, s.now(), check)
 		})
-		s.withdrawn(w, r, user, it, it.ID, "down", err)
+		s.removed(w, r, user, it, it.ID, "unpublished", err)
 	default:
 		s.message(w, r, http.StatusBadRequest, "Something went wrong", "The editor didn't recognize that request. Go back and try again.")
 	}
@@ -97,78 +96,10 @@ func (s *Server) saveFields(w http.ResponseWriter, r *http.Request, user *User, 
 	}
 }
 
-// maxAdded is how many "new item" forms the editor remembers at once.
-const maxAdded = 500
-
-// remember notes that the "new item" form in the request made the item id.
-func (s *Server) remember(r *http.Request, it *Item, id int64) {
-	token := r.PostFormValue("token")
-	if it.ID != 0 || token == "" || len(token) > 64 {
-		return
-	}
-	s.addedMu.Lock()
-	defer s.addedMu.Unlock()
-	if len(s.added) >= maxAdded {
-		clear(s.added) // rare, and the cost is only a possible second draft
-	}
-	s.added[token] = id
-}
-
-// madeBy returns the item that the "new item" form in the request made when it
-// was saved before, or nil: it's not a new-item form, it wasn't saved, or that
-// item is gone.
-func (s *Server) madeBy(r *http.Request, it *Item) *Item {
-	token := r.PostFormValue("token")
-	if it.ID != 0 || token == "" {
-		return nil
-	}
-	s.addedMu.Lock()
-	id, ok := s.added[token]
-	s.addedMu.Unlock()
-	if !ok {
-		return nil
-	}
-	made, err := s.st.Item(r.Context(), id)
-	if err != nil || made.Kind != it.Kind {
-		return nil
-	}
-	return made
-}
-
-// publishDraft puts the item's saved draft on the site: the version whose
-// preview the page showed. Fields typed since that save are not part of it.
-func (s *Server) publishDraft(w http.ResponseWriter, r *http.Request, user *User, it *Item, base int64) {
-	ctx := r.Context()
-	if it.ID == 0 {
-		s.message(w, r, http.StatusBadRequest, "Save the draft first", "A new item is published from its preview. Go back and select “Save and preview”.")
-		return
-	}
-	if it.Draft == 0 { // a second press of the button, say
-		s.redirectDone(w, r, user, it.ID, "same")
-		return
-	}
-	err := s.republish(func(check func(*Content) error) error {
-		return s.st.Publish(ctx, it.ID, base, user.ID, s.now(), check)
-	})
-	var problems *contentError
-	switch {
-	case err == nil:
-		s.redirectDone(w, r, user, it.ID, "published")
-	case errors.Is(err, errConflict):
-		s.storedItemPage(w, r, http.StatusConflict, user, it,
-			"Someone else changed this just now, so nothing was published. This is the newer version: check it, then try again.")
-	case errors.As(err, &problems): // the whole site wouldn't pass its checks with this change
-		s.storedItemPage(w, r, http.StatusUnprocessableEntity, user, it,
-			"Not published: the site wouldn't be right with this change. It's still saved as a draft. "+problems.summary())
-	default:
-		s.editFailed(w, r, err)
-	}
-}
-
-// withdrawn answers a request to discard the item's draft or to take the item
-// off the site, given how that went (err). If it worked, the browser goes on to
+// removed answers a request to discard the item's draft or to unpublish the
+// item, given how that went (err). If it worked, the browser goes on to
 // item next (0: the list of content) with the confirmation named by done.
-func (s *Server) withdrawn(w http.ResponseWriter, r *http.Request, user *User, it *Item, next int64, done string, err error) {
+func (s *Server) removed(w http.ResponseWriter, r *http.Request, user *User, it *Item, next int64, done string, err error) {
 	var problems *contentError
 	switch {
 	case err == nil:
@@ -199,7 +130,7 @@ func (s *Server) redirectDone(w http.ResponseWriter, r *http.Request, user *User
 // the form.
 func (s *Server) editFailed(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNotWritten) {
-		s.log.ErrorContext(r.Context(), "site not written", "path", r.Pattern, "error", err.Error())
+		s.log.ErrorContext(r.Context(), "site not written", "route", r.Pattern, "error", err.Error())
 		s.message(w, r, http.StatusInternalServerError, "Saved, but the site wasn't updated",
 			"Your change is saved, but the site's pages couldn't be written, so the site still shows the old ones. "+
 				"Tell the person who runs the site. The pages catch up at the next publish that works, or when the site is restarted.")
@@ -231,39 +162,3 @@ func (s *Server) signedOutWithText(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusUnauthorized, "message", v)
 }
-
-// republish makes a change to what's on the site and then writes the site's
-// pages again. do gets a check to run on the site's content as it would be: the
-// check builds every page, so a change that can't be shown is never kept. One
-// change at a time, here or in another process (the render command, say).
-func (s *Server) republish(do func(check func(*Content) error) error) error {
-	unlock, err := lockOutput(s.out)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	var files map[string][]byte
-	err = do(func(c *Content) error {
-		if c.Photo != nil {
-			if err := c.Photo.ReadFile(s.data); err != nil {
-				return err
-			}
-		}
-		var err error
-		files, err = build(c, s.now())
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if err := writeFiles(s.out, files); err != nil {
-		s.behind.Store(true)
-		return fmt.Errorf("%w: %w", errNotWritten, err)
-	}
-	s.behind.Store(false)
-	return nil
-}
-
-// errNotWritten means a change to what's on the site was saved, but the site's
-// pages couldn't be written afterwards, so the site still shows the old ones.
-var errNotWritten = errors.New("the change is saved, but the site's pages weren't written")

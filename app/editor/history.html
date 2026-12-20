@@ -17,7 +17,7 @@
         <form method="post" action="/items/{{$.Item.ID}}/history">
           <input type="hidden" name="version" value="{{.ID}}">
           <input type="hidden" name="base" value="{{$.Item.Current}}">
-          <p><button type="submit" class="quiet">Restore as draft</button></p>
+          <p><button type="submit" class="quiet">Restore as draft<span class="visually-hidden">: the version saved {{.SavedAt}}</span></button></p>
         </form>
       </li>
       {{- end}}

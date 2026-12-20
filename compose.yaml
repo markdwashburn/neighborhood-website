@@ -61,7 +61,7 @@ services:
     build: .
     image: neighborhood-website
     # Read-only, and "nocopy": Docker would otherwise copy nginx's sample pages from
-    # the image into the empty volume, owned by root, where the renderer can't remove
+    # the image into the empty volume, owned by root, where the app can't remove
     # them.
     volumes:
       - type: volume

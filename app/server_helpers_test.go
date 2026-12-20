@@ -130,7 +130,7 @@ func (e *editor) code(a account) string {
 	return code
 }
 
-// invite adds a person and returns their enrollment link's path.
+// invite adds a person and returns their sign-up link's path.
 func (e *editor) invite(email string, role Role) string {
 	e.t.Helper()
 	link, err := Invite(context.Background(), e.st, 0, email, "Sam Example", role, false, e.url, e.now)
@@ -142,7 +142,7 @@ func (e *editor) invite(email string, role Role) string {
 
 var (
 	secretOnPage = regexp.MustCompile(`<code class="key">([A-Z2-7]{32})</code>`)
-	codeOnPage   = regexp.MustCompile(`<li><code>([a-z2-7]{5}-[a-z2-7]{5})</code></li>`)
+	codeOnPage   = regexp.MustCompile(`<li><code>([a-z2-7]{4}(?:-[a-z2-7]{4}){3})</code></li>`)
 )
 
 // enroll invites a person and goes through their enrollment.
@@ -172,7 +172,7 @@ func (e *editor) enrollAt(path, email string) account {
 
 func (e *editor) signIn(a account, password, code string) *http.Response {
 	e.t.Helper()
-	res, _ := e.post("/login", url.Values{"email": {a.email}, "password": {password}, "code": {code}})
+	res, _ := e.post("/sign-in", url.Values{"email": {a.email}, "password": {password}, "code": {code}})
 	return res
 }
 

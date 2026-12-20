@@ -1,7 +1,7 @@
 # Neighborhood website documentation
 
 A simple website for a neighborhood association or similar group: one home page with
-the group's introduction, a photo, upcoming events, news and social media links, and
+the group's introduction, a photo, upcoming events, news and links to other sites, and
 an editor where people sign in to change them.
 
 ## Do something

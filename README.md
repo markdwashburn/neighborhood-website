@@ -5,7 +5,7 @@ container and is designed for other groups to set up and customize their own cop
 
 Status: early development. The site is a single home page: the group's name and
 introduction, a photo, upcoming events with a calendar feed (`/calendar.ics`), news
-and social media links. Sections without content are left out. People sign in to an
+and links to other sites. Sections without content are left out. People sign in to an
 editor at its own address, with a password and an authenticator app, and change the
 text, events and news there. Changing the photo there comes later.
 
@@ -96,7 +96,7 @@ Other material, under its own terms:
   BSD 2-clause license, https://nginx.org/LICENSE). It isn't part of this
   repository. If you publish a built image, include nginx's copyright notice
   with it.
-- The page builder's container image holds a program compiled with Go, which
+- The app's container image holds a program compiled with Go, which
   includes parts of Go's standard library (BSD-3-Clause,
   https://go.dev/LICENSE), on Google's distroless image (Apache-2.0, with
   Debian packages under their own licenses). Neither is part of this repository.
@@ -119,7 +119,7 @@ Other material, under its own terms:
   publish a built image, include their copyright notices and licenses with it.
 - For formatted text it includes `github.com/yuin/goldmark` (MIT, "Copyright (c) 2019
   Yusuke Inuzuka", https://github.com/yuin/goldmark), under the same condition.
-- The page builder is compiled, and its code tested, in the official Go image
+- The app is compiled, and its code tested, in the official Go image
   (Go is BSD-3-Clause, on Debian).
 - The test tools run from container images under their own licenses and aren't
   part of this repository or the site: Hurl (Apache-2.0), Nu Html Checker (MIT),

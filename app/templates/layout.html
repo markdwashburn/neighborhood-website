@@ -46,9 +46,12 @@
   <footer class="site-footer">
     <div class="wrap">
       <p class="footer-name">{{or .OrganizationName .SiteName}}</p>
-      {{- with .SocialLinks}}
-      <p>Social media:
-        {{- range $i, $link := .}}{{if $i}} ·{{end}} <a href="{{$link.URL}}">{{$link.Name}}</a>{{end}}</p>
+      {{- with .Links}}
+      <ul class="footer-links" aria-label="Links">
+        {{- range .}}
+        <li><a href="{{.URL}}">{{.Text}}</a></li>
+        {{- end}}
+      </ul>
       {{- end}}
       {{- if .IsHome}}{{with .Photo}}{{with .Credit}}
       <p class="credit">

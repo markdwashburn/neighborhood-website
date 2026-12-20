@@ -28,7 +28,7 @@ func stillAdmin(ctx context.Context, tx *sql.Tx, actor int64) error {
 		return nil
 	}
 	admin, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users u WHERE u.id = ?`, actor))
-	if errors.Is(err, errNotFound) || (err == nil && (admin.Disabled || !admin.Enrolled() || !admin.Role.Can(PermManageUsers))) {
+	if errors.Is(err, errNotFound) || (err == nil && (admin.Deactivated || !admin.Enrolled() || !admin.Role.Can(PermManageUsers))) {
 		return errNotAllowed
 	}
 	return err
@@ -40,23 +40,23 @@ func (s *Store) Users(ctx context.Context) ([]*User, error) {
 		`SELECT `+userColumns+` FROM users u ORDER BY u.name COLLATE NOCASE, u.id`)
 }
 
-// SetDisabled turns a person's account off or on, for the admin actor. Turning
-// it off signs them out everywhere and ends any enrollment link; their password
+// SetDeactivated turns a person's account off or on, for the admin actor. Turning
+// it off signs them out everywhere and ends any sign-up link; their password
 // and authenticator are kept, so turning it on again lets them sign in as
 // before. It returns errNotAllowed if actor is no longer an admin.
-func (s *Store) SetDisabled(ctx context.Context, actor, userID int64, disabled bool, now time.Time) error {
+func (s *Store) SetDeactivated(ctx context.Context, actor, userID int64, deactivated bool, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := stillAdmin(ctx, tx, actor); err != nil {
 			return err
 		}
-		changes, action := []string{`UPDATE users SET disabled = 0 WHERE id = ?`}, "account turned on"
-		if disabled {
+		changes, action := []string{`UPDATE users SET deactivated = 0 WHERE id = ?`}, "account reactivated"
+		if deactivated {
 			changes, action = []string{
-				`UPDATE users SET disabled = 1 WHERE id = ?`,
+				`UPDATE users SET deactivated = 1 WHERE id = ?`,
 				`DELETE FROM sessions WHERE user_id = ?`,
 				`DELETE FROM enrollments WHERE user_id = ?`,
 				`DELETE FROM devices WHERE user_id = ?`,
-			}, "account turned off"
+			}, "account deactivated"
 		}
 		for _, change := range changes {
 			if _, err := tx.ExecContext(ctx, change, userID); err != nil {
@@ -111,55 +111,5 @@ func (s *Store) ReplaceRecoveryCodes(ctx context.Context, userID int64, hashes [
 			}
 		}
 		return audit(ctx, tx, userID, "new recovery codes", "", now)
-	})
-}
-
-// SessionConfirmed reports whether the person proved who they are in this
-// session (by signing in, or on the "confirm it's you" page) less than window ago.
-func (s *Store) SessionConfirmed(ctx context.Context, tokenHash []byte, now time.Time, window time.Duration) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND confirmed_at > ?)`,
-		tokenHash, stamp(now.Add(-window))).Scan(&ok)
-	if err != nil {
-		return false, fmt.Errorf("database: %w", err)
-	}
-	return ok, nil
-}
-
-// ConfirmSession notes that the person has just proved who they are.
-func (s *Store) ConfirmSession(ctx context.Context, userID int64, tokenHash []byte, now time.Time) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET confirmed_at = ? WHERE token_hash = ? AND user_id = ?`, stamp(now), tokenHash, userID); err != nil {
-			return err
-		}
-		return audit(ctx, tx, userID, "confirmed", "", now)
-	})
-}
-
-// KnownDevice reports whether the browser cookie with that hash was given, less
-// than keep ago, to the person with that email address when they signed in.
-func (s *Store) KnownDevice(ctx context.Context, tokenHash []byte, email string, now time.Time, keep time.Duration) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM devices d JOIN users u ON u.id = d.user_id
-		 WHERE d.token_hash = ? AND u.email = ? AND d.created_at > ?)`,
-		tokenHash, email, stamp(now.Add(-keep))).Scan(&ok)
-	if err != nil {
-		return false, fmt.Errorf("database: %w", err)
-	}
-	return ok, nil
-}
-
-// ReplaceDevice records the cookie a browser gets when its person signs in, in
-// place of the one it sent (old, which may be nil), and forgets cookies older
-// than keep.
-func (s *Store) ReplaceDevice(ctx context.Context, userID int64, old, tokenHash []byte, now time.Time, keep time.Duration) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM devices WHERE token_hash = ? OR created_at <= ?`, old, stamp(now.Add(-keep))); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO devices (token_hash, user_id, created_at) VALUES (?, ?, ?)`, tokenHash, userID, stamp(now))
-		return err
 	})
 }

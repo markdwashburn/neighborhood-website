@@ -288,25 +288,6 @@ func TestRestoreRemovesOldJournal(t *testing.T) {
 	mustContain(t, "index.html", readOut(t, s.out, "index.html"), "Oak Street")
 }
 
-func TestIsTerminal(t *testing.T) {
-	null, err := os.Open(os.DevNull)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = null.Close() }()
-	if isTerminal(null) {
-		t.Error("isTerminal(/dev/null) = true, want false: it's a fine place to send a backup")
-	}
-	file, err := os.Create(filepath.Join(t.TempDir(), "f"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = file.Close() }()
-	if isTerminal(file) {
-		t.Error("isTerminal(a file) = true, want false")
-	}
-}
-
 // TestLockData: a restore's lock is refused while an editor holds the data
 // folder, and given once the editor has stopped.
 func TestLockData(t *testing.T) {

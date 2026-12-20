@@ -49,9 +49,9 @@
             {{- range .}}
             <li>
               <article>
-                <p class="meta"><time datetime="{{.DateTime}}">{{.Display}}</time></p>
+                <p class="meta"><time datetime="{{.Published.DateTime}}">{{.Published.Display}}</time>{{with .Updated}} · Updated <time datetime="{{.DateTime}}">{{.Display}}</time>{{end}}</p>
                 <h3>{{.Title}}</h3>
-                {{- with .Summary}}
+                {{- with .Text}}
                 <div class="text">
                 {{.}}
                 </div>
