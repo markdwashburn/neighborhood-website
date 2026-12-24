@@ -142,7 +142,7 @@ services:
   # Checks that every HTML file of both test sites is valid. No network access.
   html:
     <<: *hardened
-    image: ghcr.io/validator/validator:latest@sha256:337fe2ca0a192bc888ab8c06da6780c70b8cc0fa759d8c41e8601b7de67e3cdb
+    image: ghcr.io/validator/validator:latest@sha256:4bf1a4d1f44dc2cd5efc1ac7c411c701e7dc60f44d6bb36f2e05162128cddc3a
     command: vnu --skip-non-html --also-check-css --also-check-svg /site /site-minimal
     volumes:
       - public:/site:ro
